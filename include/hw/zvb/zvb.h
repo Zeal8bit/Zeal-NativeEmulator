@@ -22,6 +22,7 @@
 #include "hw/zvb/zvb_sound.h"
 #include "hw/zvb/zvb_dma.h"
 #include "hw/zvb/zvb_dpu.h"
+#include "hw/zvb/zvb_math.h"
 #include "hw/zvb/zvb_rpu.h"
 #include "hw/zvb/zvb_timer.h"
 #include "debugger/debugger_types.h"
@@ -94,6 +95,8 @@
 #define ZVB_IO_MAPPING_DMA      4
 #define ZVB_IO_MAPPING_RPU      5
 #define ZVB_IO_MAPPING_TIMER    6
+#define ZVB_IO_MAPPING_AFFINE   7
+#define ZVB_IO_MAPPING_MATH     8
 
 /* External-source ordering is provisional; public documentation does not
  * specify the ext_int_st source order. */
@@ -193,6 +196,7 @@ typedef struct {
     zvb_sound_t      sound;
     zvb_dma_t        dma;
     zvb_dpu_t        dpu;
+    zvb_math_t       math;
     zvb_rpu_t        rpu;
     zvb_timer_t      peri_timer;
 

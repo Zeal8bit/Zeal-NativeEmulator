@@ -22,7 +22,7 @@
 
 #define ZVB_MEM_CONFIG_START             (0x1fe0U)
 #define ZVB_MEM_PERIPHERALS_START        (0x2000U)
-#define ZVB_MEM_PERIPHERALS_END          (0x20e0U)
+#define ZVB_MEM_PERIPHERALS_END          (0x2120U)
 #define ZVB_MEM_PERIPHERAL_SLOT_SIZE     (32)
 #define ZVB_REGISTER_MASK                (15)
 #define ZVB_DEFAULT_PHYS_BANK            (8)
@@ -130,6 +130,8 @@ static uint8_t zvb_peripheral_read(zvb_t* zvb, uint8_t bank, uint32_t addr)
             return zvb_rpu_read(&zvb->rpu, addr);
         case ZVB_IO_MAPPING_TIMER:
             return zvb_timer_read(&zvb->peri_timer, addr);
+        case ZVB_IO_MAPPING_MATH:
+            return zvb_math_read(&zvb->math, addr);
         default:
             return 0;
     }
@@ -469,6 +471,9 @@ static void zvb_peripheral_write(zvb_t* zvb, uint8_t bank, uint32_t subaddr, uin
         case ZVB_IO_MAPPING_TIMER:
             zvb_timer_write(&zvb->peri_timer, subaddr, data);
             break;
+        case ZVB_IO_MAPPING_MATH:
+            zvb_math_write(&zvb->math, subaddr, data);
+            break;
         default:
             break;
     }
@@ -536,6 +541,7 @@ int zvb_init(zvb_t* dev, vtimer_t* clock, const zvb_config_t* config, mmu_t* mmu
     zvb_sound_init(&dev->sound);
     zvb_dma_init(&dev->dma, clock, mmu, bus_requested, !config->dma_disabled);
     zvb_dpu_init(&dev->dpu, mmu);
+    zvb_math_init(&dev->math);
     zvb_rpu_init(&dev->rpu);
     zvb_timer_init(&dev->peri_timer, clock, zvb_update_interrupts, dev);
 
@@ -576,6 +582,7 @@ static void zvb_reset(device_t* dev)
     zvb_sound_reset(&zvb->sound);
     zvb_dma_reset(&zvb->dma);
     zvb_dpu_reset(&zvb->dpu);
+    zvb_math_reset(&zvb->math);
     zvb_rpu_reset(&zvb->rpu);
     zvb_timer_reset(&zvb->peri_timer);
     zvb->mode = MODE_DEFAULT;
