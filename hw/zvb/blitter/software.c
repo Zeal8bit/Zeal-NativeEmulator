@@ -47,6 +47,13 @@
 #define TILE_W      16
 #define TILE_H      16
 #define TILESET_BYTES_PER_TILE  256
+/* 8x8 tile mode (mode 8): 40x30 tiles of 64 bytes, one attribute plane */
+#define TILE_8X8    8
+#define TILESET_BYTES_PER_TILE_8X8  64
+#define TILE_8X8_ATTR_HIGH_BANK     0x03
+#define TILE_8X8_ATTR_FLIP_Y        0x04
+#define TILE_8X8_ATTR_FLIP_X        0x08
+#define TILE_8X8_ATTR_PALETTE       0xf0
 #define SPRITE_COUNT            ZVB_SPRITES_COUNT
 #define SPRITE_OPAQUE           1u
 #define SPRITE_BEHIND_FG        2u
@@ -136,7 +143,8 @@ void zvb_blitter_prepare_render_text_mode(zvb_t* zvb)
 static bool low_resolution(const zvb_t* zvb)
 {
     return zvb->mode == MODE_TEXT_320 || zvb_is_bitmap_mode(zvb) ||
-           zvb->mode == MODE_GFX_320_8BIT || zvb->mode == MODE_GFX_320_4BIT;
+           zvb->mode == MODE_GFX_320_8BIT || zvb->mode == MODE_GFX_320_4BIT ||
+           zvb->mode == MODE_GFX_320_8BIT_8X8;
 }
 
 static void render_text_scanline(zvb_t* zvb, int y, uint16_t* output)
@@ -233,7 +241,9 @@ static void zvb_blitter_sprites_scanline(zvb_t* zvb, int scanline,
 {
     const zvb_sprite_t* sprites = zvb->sprites.data;
     const uint8_t* tileset = zvb->tileset.raw;
+    const bool tile_8x8 = zvb_is_8x8_mode(zvb);
     const bool color_4bit = zvb_is_4bit_mode(zvb);
+    const int tile_w = tile_8x8 ? TILE_8X8 : TILE_W;
     const int scr_w = zvb_screen_width(zvb);
 
     memset(sprites_scanline, 0, scr_w * sizeof(uint16_t));
@@ -248,14 +258,16 @@ static void zvb_blitter_sprites_scanline(zvb_t* zvb, int scanline,
         const zvb_sprite_t* sp = &sprites[sprite_idx];
 
         int sy = (int)sp->y - TILE_H;
-        const int sh = zvb_sprite_height(sp);
+        /* In 8x8 mode the double-height flag adds 8 lines instead of 16 */
+        const int sh = tile_8x8 ? (sp->extra_flags.bitmap.height_32 ? 16 : 8)
+                                : zvb_sprite_height(sp);
         if (scanline >= sy + sh) {
             continue;
         }
 
         int sx = (int)sp->x - TILE_W;
         int start_x = sx;
-        int end_x = sx + TILE_W;
+        int end_x = sx + tile_w;
         if (start_x < 0) {
             start_x = 0;
         }
@@ -264,16 +276,38 @@ static void zvb_blitter_sprites_scanline(zvb_t* zvb, int scanline,
         }
 
         for (int px = start_x; px < end_x; px++) {
-            const uint8_t color_idx = zvb_sprite_pixel(sp, color_4bit, tileset, px - sx, scanline - sy);
+            uint8_t color_idx;
+            if (tile_8x8) {
+                int sp_ox = px - sx;
+                if (sp->flags.bitmap.flip_x) {
+                    sp_ox = (TILE_8X8 - 1) - sp_ox;
+                }
+                int sp_oy = scanline - sy;
+                if (sp->flags.bitmap.flip_y) {
+                    sp_oy = sh - 1 - sp_oy;
+                }
+                /* Bit 8 of the flags extends the tile index to 9 bits (1024
+                 * tiles) in 8x8 mode; it selects the second 4bpp bank elsewhere. */
+                const int tile_num = sp->flags.bitmap.tile_number |
+                                     ((int)sp->flags.bitmap.tileset_idx << 8);
+                const int byte_idx = tile_num * TILESET_BYTES_PER_TILE_8X8 +
+                                     sp_oy * TILE_8X8 + sp_ox;
+                color_idx = tileset[byte_idx];
+            } else {
+                color_idx = zvb_sprite_pixel(sp, color_4bit, tileset, px - sx, scanline - sy);
+            }
+
             if (color_idx == 0) {
                 continue;
             }
 
+            /* The sprite palette field takes part in the color index: it is
+             * prepended in 4bpp mode and added (16 colors per bank) in 8bpp. */
             int final_idx;
             if (color_4bit) {
                 final_idx = (sp->flags.bitmap.palette << SPRITE_PALETTE_SHIFT) | color_idx;
             } else {
-                final_idx = color_idx;
+                final_idx = color_idx + (sp->flags.bitmap.palette << SPRITE_PALETTE_SHIFT);
             }
 
             sprites_scanline[px] = pal_rgb[final_idx & COLOR_INDEX_MASK];
@@ -423,6 +457,68 @@ static void render_gfx_8bit_scanline(const zvb_t* zvb, const gfx_scanline_params
 }
 
 
+/**
+ * @brief 8x8 tile mode scanline (mode 8).
+ *
+ * The tilemap is the shared 80x40 one, read in 8-pixel steps, so the mode
+ * addresses a virtual 640x320 map. The tile index is 10 bits wide: the low
+ * byte comes from layer0 and bits [9:8] from layer1[1:0], which is also the
+ * attribute plane (flips in bits 3:2, palette bank in bits 7:4). The palette
+ * bank is added to the pixel value, so a tile painted with the colours 0..15
+ * reads entries bank*16 + colour, while index 0 stays transparent.
+ */
+static void render_gfx_8x8_scanline(const zvb_t* zvb, const gfx_scanline_params_t* params)
+{
+    const int py = params->y;
+    const int width = params->width;
+    uint16_t* output = params->output;
+    const uint16_t* sprites_scanline = params->sprites;
+    const uint8_t* sprites_flags = params->sprite_flags;
+    const uint16_t* pal_rgb = params->palette;
+    const uint8_t* layer0 = zvb->layers.raw_layer0;
+    const uint8_t* layer1 = zvb->layers.raw_layer1;
+    const uint8_t* tileset = zvb->tileset.raw;
+    const int scroll_x = (int)zvb->ctrl.l0_scroll_x;
+    const int scroll_y = (int)zvb->ctrl.l0_scroll_y;
+
+    /* The hardware wraps the render coordinates at 1280x640 for every tile
+     * mode; this map is only 640x320, so out-of-range scroll values alias into
+     * the map, which is also what the tilemap address truncation does. */
+    const int l0_py = (py + scroll_y) % 640;
+    const int row_base = (l0_py / TILE_8X8) * COLS;
+
+    for (int px = 0; px < width; px++) {
+        const int l0_px = (px + scroll_x) % 1280;
+        const int cell = (row_base + l0_px / TILE_8X8) % ZVB_TILEMAP_SIZE;
+        const int attr = layer1[cell];
+
+        int ox = l0_px % TILE_8X8;
+        int oy = l0_py % TILE_8X8;
+        if (attr & TILE_8X8_ATTR_FLIP_X) {
+            ox = (TILE_8X8 - 1) - ox;
+        }
+        if (attr & TILE_8X8_ATTR_FLIP_Y) {
+            oy = (TILE_8X8 - 1) - oy;
+        }
+
+        const int tile_idx = layer0[cell] | ((attr & TILE_8X8_ATTR_HIGH_BANK) << 8);
+        int color = tileset[tile_idx * TILESET_BYTES_PER_TILE_8X8 + oy * TILE_8X8 + ox];
+        if (color != 0) {
+            color = (color + (attr & TILE_8X8_ATTR_PALETTE)) & 0xff;
+        }
+
+        uint16_t pixel_rgb = pal_rgb[color];
+        if (sprites_flags[px] & SPRITE_OPAQUE) {
+            if (!(color != 0 && (sprites_flags[px] & SPRITE_BEHIND_FG))) {
+                pixel_rgb = sprites_scanline[px];
+            }
+        }
+
+        output[px] = pixel_rgb;
+    }
+}
+
+
 static void render_scanline(zvb_t* zvb, int y, uint16_t* output)
 {
     if (zvb_is_text_mode(zvb)) {
@@ -445,6 +541,8 @@ static void render_scanline(zvb_t* zvb, int y, uint16_t* output)
         };
         if (zvb_is_4bit_mode(zvb)) {
             render_gfx_4bit_scanline(zvb, &params);
+        } else if (zvb->mode == MODE_GFX_320_8BIT_8X8) {
+            render_gfx_8x8_scanline(zvb, &params);
         } else {
             render_gfx_8bit_scanline(zvb, &params);
         }

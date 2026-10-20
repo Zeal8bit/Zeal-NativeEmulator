@@ -131,7 +131,8 @@ typedef enum {
     MODE_GFX_320_8BIT = 5,
     MODE_GFX_640_4BIT = 6,
     MODE_GFX_320_4BIT = 7,
-    MODE_LAST         = MODE_GFX_320_4BIT,
+    MODE_GFX_320_8BIT_8X8 = 8,
+    MODE_LAST         = MODE_GFX_320_8BIT_8X8,
     MODE_DEFAULT      = MODE_TEXT_640,
 } zvb_video_mode_t;
 
@@ -243,7 +244,16 @@ static inline bool zvb_is_gfx_mode(const zvb_t* zvb)
     return zvb->mode == MODE_GFX_640_8BIT ||
            zvb->mode == MODE_GFX_320_8BIT ||
            zvb->mode == MODE_GFX_640_4BIT ||
-           zvb->mode == MODE_GFX_320_4BIT;
+           zvb->mode == MODE_GFX_320_4BIT ||
+           zvb->mode == MODE_GFX_320_8BIT_8X8;
+}
+
+/**
+ * @brief 8x8 tile mode: 320x240, 8bpp, one tile layer plus an attribute plane
+ */
+static inline bool zvb_is_8x8_mode(const zvb_t* zvb)
+{
+    return zvb->mode == MODE_GFX_320_8BIT_8X8;
 }
 
 static inline bool zvb_is_text_mode(const zvb_t* zvb)
@@ -255,7 +265,8 @@ static inline bool zvb_is_text_mode(const zvb_t* zvb)
 static inline bool zvb_is_320_mode(const zvb_t* zvb)
 {
     return zvb->mode == MODE_TEXT_320 || zvb->mode == MODE_BITMAP_320 ||
-           zvb->mode == MODE_GFX_320_8BIT || zvb->mode == MODE_GFX_320_4BIT;
+           zvb->mode == MODE_GFX_320_8BIT || zvb->mode == MODE_GFX_320_4BIT ||
+           zvb->mode == MODE_GFX_320_8BIT_8X8;
 }
 
 /* Modes using 4-bit palette indices out of the tileset. */
