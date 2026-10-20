@@ -287,11 +287,18 @@ Currently, the following features from Zeal 8-bit Computer are emulated:
 * 22-bit MMU
 * 256KB NOR flash (R/W following the SST39 NOR flash specification)
 * 512KB RAM
-* Zeal 8-bit Video Card, **firmware v1.0.0** :
-  * All text, graphics, bitmap modes, including sprites, palette, layers, etc...
+* Zeal 8-bit Video Card :
+  * All text, graphics and bitmap modes (16x16 and 8x8 tiles, 8bpp and 4bpp
+    packed bitmaps), sprites, palette, layers, etc...
+  * Affine2D controller: per-scanline rotation, scaling and perspective on
+    either tile layer
   * Text controller
-  * DMA controller
-  * Audio controller (all voices, including the sample table)
+  * DMA controller, including 2D, fill and alpha/transparency transfers
+  * Data Port Unit (auto-incrementing VRAM data port)
+  * Fixed-point math coprocessor (MUL/MAC/DIV in Qm.n)
+  * Audio controller: seven voices with ADSR envelopes, square, triangle,
+    sawtooth, noise and sine waveforms, plus the wavetable channel with
+    4.12 pitch and loop window
   * CRC controller
   * SPI controller
 * PS/2 Keyboard, with interrupts
