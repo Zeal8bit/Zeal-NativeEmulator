@@ -170,8 +170,9 @@ void zvb_sound_reset(zvb_sound_t* sound)
         __atomic_store_n(&voice->output, 0, __ATOMIC_RELAXED);
     }
 
+    /* The sample RAM keeps its contents across a reset, only the registers
+     * and the play position are cleared. */
     zvb_sample_table_t* tbl = &sound->sample_table;
-    memset(tbl->table, 0, sizeof(tbl->table));
     tbl->wr = 0;
     tbl->pitch = 0x1000;
     tbl->loop_start = 0;
