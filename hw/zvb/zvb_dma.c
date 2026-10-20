@@ -18,10 +18,16 @@
 #define DMA_DESC_LENGTH_LOW              (6)
 #define DMA_DESC_LENGTH_HIGH             (7)
 #define DMA_DESC_FLAGS                   (8)
+#define DMA_DESC_HEIGHT                  (9)
+#define DMA_DESC_RD_STRIDE               (10)
+#define DMA_DESC_WR_STRIDE               (11)
+#define DMA_DESC_SIZE                    (12)
 #define DMA_DESC_PADDING                 (3)
 #define DMA_DESC_DATA_BYTES              (DMA_DESC_FLAGS + 1)
+#define DMA_2D_WIDTH_MASK                (0x3ff)
+#define DMA_2D_MAX_WIDTH                 (256)
 #define DMA_ADDRESS_HIGH_MASK            (0x3f)
-#define DMA_LAST_FLAG                    (1)
+#define DMA_LAST_FLAG                    (DMA_FLAG_LAST)
 #define DMA_OPERATION_MASK               (3)
 #define DMA_READ_OPERATION_SHIFT         (1)
 #define DMA_WRITE_OPERATION_SHIFT        (3)
@@ -45,6 +51,36 @@ static inline uint32_t dma_next_address(uint32_t address, uint32_t operation)
         address--;
     }
     return address & DMA_ADDRESS_MASK;
+}
+
+/**
+ * @brief Advance both addresses by one consumed byte.
+ *
+ * 1D mode applies the descriptor's per-side increment/decrement. 2D mode
+ * always increments inside a row and, at the end of a row, jumps to the start
+ * of the next one: last address + 1 + stride*4 - width, which is
+ * row_start + stride*4. The strides are stored divided by 4.
+ */
+static void dma_advance_addresses(zvb_dma_t* dma)
+{
+    if (!dma->ext_2d) {
+        dma->rd_addr = dma_next_address(dma->rd_addr, (dma->flags >> DMA_READ_OPERATION_SHIFT) & DMA_OPERATION_MASK);
+        dma->wr_addr = dma_next_address(dma->wr_addr, (dma->flags >> DMA_WRITE_OPERATION_SHIFT) & DMA_OPERATION_MASK);
+        return;
+    }
+
+    dma->column_remaining--;
+    if (dma->column_remaining == 0) {
+        if (dma->height > 1) {
+            dma->rd_addr = (dma->rd_addr + 1u + (uint32_t)dma->rd_stride * 4u - dma->width) & DMA_ADDRESS_MASK;
+            dma->wr_addr = (dma->wr_addr + 1u + (uint32_t)dma->wr_stride * 4u - dma->width) & DMA_ADDRESS_MASK;
+            dma->height--;
+        }
+        dma->column_remaining = dma->width;
+    } else {
+        dma->rd_addr = (dma->rd_addr + 1u) & DMA_ADDRESS_MASK;
+        dma->wr_addr = (dma->wr_addr + 1u) & DMA_ADDRESS_MASK;
+    }
 }
 
 static bool dma_memory_access_can_defer(const mmu_t* mmu, uint32_t address)
@@ -100,8 +136,10 @@ static void dma_advance(void* userdata)
 
         case DMA_DESCRIPTOR: {
             /* Decode the consumed bytes together after their combined bus
-             * delay. Padding is skipped; each physical read still wraps. */
-            uint8_t descriptor[DMA_DESC_DATA_BYTES];
+             * delay. The first nine bytes are common to both descriptor
+             * layouts; a 2D descriptor consumes bytes 9-11 as height and
+             * strides, a 1D one skips them as padding. */
+            uint8_t descriptor[DMA_DESC_SIZE];
             for (uint32_t i = 0; i < DMA_DESC_DATA_BYTES; i++) {
                 descriptor[i] = mmu_phys_read_byte(dma->mmu, dma->desc_addr);
                 dma->desc_addr = (dma->desc_addr + 1) & DMA_ADDRESS_MASK;
@@ -112,13 +150,50 @@ static void dma_advance(void* userdata)
             dma->wr_addr = descriptor[DMA_DESC_DST_LOW] |
                 (uint32_t)descriptor[DMA_DESC_DST_MID] << 8 |
                 (uint32_t)(descriptor[DMA_DESC_DST_HIGH] & DMA_ADDRESS_HIGH_MASK) << 16;
-            dma->remaining = descriptor[DMA_DESC_LENGTH_LOW] |
-                (uint16_t)descriptor[DMA_DESC_LENGTH_HIGH] << 8;
             dma->flags = descriptor[DMA_DESC_FLAGS];
-            dma->desc_addr = (dma->desc_addr + DMA_DESC_PADDING) & DMA_ADDRESS_MASK;
+            dma->fill  = (dma->flags & DMA_FLAG_FILL) != 0;
+            dma->alpha = (dma->flags & DMA_FLAG_ALPHA) != 0;
+            dma->ext_2d = (dma->flags & DMA_FLAG_2D) != 0;
+
+            const uint16_t length = descriptor[DMA_DESC_LENGTH_LOW] |
+                (uint16_t)descriptor[DMA_DESC_LENGTH_HIGH] << 8;
+            if (dma->ext_2d) {
+                for (uint32_t i = DMA_DESC_HEIGHT; i < DMA_DESC_SIZE; i++) {
+                    descriptor[i] = mmu_phys_read_byte(dma->mmu, dma->desc_addr);
+                    dma->desc_addr = (dma->desc_addr + 1) & DMA_ADDRESS_MASK;
+                }
+                /* Only the low 10 bits are the row width; 0 means 256 bytes,
+                 * the widest a row can be. A zero height still transfers one
+                 * row, like the hardware. */
+                dma->width = length & DMA_2D_WIDTH_MASK;
+                if (dma->width == 0) {
+                    dma->width = DMA_2D_MAX_WIDTH;
+                }
+                dma->height = descriptor[DMA_DESC_HEIGHT];
+                if (dma->height == 0) {
+                    dma->height = 1;
+                }
+                dma->rd_stride = descriptor[DMA_DESC_RD_STRIDE];
+                dma->wr_stride = descriptor[DMA_DESC_WR_STRIDE];
+                dma->column_remaining = dma->width;
+                dma->remaining = dma->width * dma->height;
+            } else {
+                dma->width = 0;
+                dma->height = 0;
+                dma->column_remaining = 0;
+                dma->remaining = length;
+                dma->desc_addr = (dma->desc_addr + DMA_DESC_PADDING) & DMA_ADDRESS_MASK;
+            }
+
             if (dma->remaining == 0) {
                 dma->state = (dma->flags & DMA_LAST_FLAG) ? DMA_RELEASE : DMA_REQUEST;
                 dma_schedule(dma, 1);
+            } else if (dma->fill) {
+                /* No bus read: the source address's low byte is the pattern. */
+                dma->data = dma->rd_addr & 0xff;
+                dma->batch_remaining = 1;
+                dma->state = DMA_WRITE;
+                dma_schedule(dma, write_clocks);
             } else {
                 dma->state = DMA_READ;
                 dma_schedule(dma, read_clocks);
@@ -126,20 +201,31 @@ static void dma_advance(void* userdata)
             break;
         }
 
-        case DMA_READ:
+        case DMA_READ: {
             dma->data = mmu_phys_read_byte(dma->mmu, dma->rd_addr);
             dma->state = DMA_WRITE;
-            dma_schedule_writes(dma, read_clocks, write_clocks);
+            /* A byte equal to ALPHA_VAL is not written, and a skipped write
+             * only costs one clock. 2D rows also advance byte by byte, so the
+             * multi-byte batch is reserved for plain 1D transfers. */
+            const bool alpha_skip = dma->alpha && dma->data == dma->alpha_val;
+            if (dma->alpha || dma->ext_2d) {
+                dma->batch_remaining = 1;
+                dma_schedule(dma, alpha_skip ? 1u : write_clocks);
+            } else {
+                dma_schedule_writes(dma, read_clocks, write_clocks);
+            }
             break;
+        }
 
         case DMA_WRITE:
             do {
-                mmu_phys_write_byte(dma->mmu, dma->wr_addr, dma->data);
+                if (!(dma->alpha && dma->data == dma->alpha_val)) {
+                    mmu_phys_write_byte(dma->mmu, dma->wr_addr, dma->data);
+                }
                 if (dma->state != DMA_WRITE) {
                     return;
                 }
-                dma->rd_addr = dma_next_address(dma->rd_addr, (dma->flags >> DMA_READ_OPERATION_SHIFT) & DMA_OPERATION_MASK);
-                dma->wr_addr = dma_next_address(dma->wr_addr, (dma->flags >> DMA_WRITE_OPERATION_SHIFT) & DMA_OPERATION_MASK);
+                dma_advance_addresses(dma);
                 dma->remaining--;
                 dma->batch_remaining--;
                 if (dma->batch_remaining != 0) {
@@ -149,6 +235,10 @@ static void dma_advance(void* userdata)
             if (dma->remaining == 0) {
                 dma->state = (dma->flags & DMA_LAST_FLAG) ? DMA_RELEASE : DMA_REQUEST;
                 dma_schedule(dma, 1);
+            } else if (dma->fill) {
+                dma->state = DMA_WRITE;
+                dma->batch_remaining = 1;
+                dma_schedule(dma, write_clocks);
             } else {
                 dma->state = DMA_READ;
                 dma_schedule(dma, read_clocks);
@@ -191,6 +281,15 @@ void zvb_dma_reset(zvb_dma_t* dma)
     dma->batch_remaining = 0;
     dma->wr_addr = 0;
     dma->rd_addr = 0;
+    dma->alpha_val = 0;
+    dma->fill = false;
+    dma->alpha = false;
+    dma->ext_2d = false;
+    dma->width = 0;
+    dma->height = 0;
+    dma->column_remaining = 0;
+    dma->rd_stride = 0;
+    dma->wr_stride = 0;
     /* CLK_DIV reset value in ZVB 1.0.0; descriptor address is unchanged. */
     dma->clk.raw = DMA_RESET_CLOCK_DIVIDER;
 }
@@ -202,6 +301,7 @@ uint8_t zvb_dma_read(zvb_dma_t* dma, uint32_t port)
         case DMA_REG_DESC_ADDR0: return dma->desc_addr0;
         case DMA_REG_DESC_ADDR1: return dma->desc_addr1;
         case DMA_REG_DESC_ADDR2: return dma->desc_addr2;
+        case DMA_REG_ALPHA_VAL:  return dma->alpha_val;
         case DMA_REG_CLK_DIV:    return dma->clk.raw;
         default: return 0;
     }
@@ -232,6 +332,9 @@ void zvb_dma_write(zvb_dma_t* dma, uint32_t port, uint8_t value)
             break;
         case DMA_REG_DESC_ADDR2:
             dma->desc_addr2 = value & DMA_ADDRESS_HIGH_MASK;
+            break;
+        case DMA_REG_ALPHA_VAL:
+            dma->alpha_val = value;
             break;
         case DMA_REG_CLK_DIV:
             dma->clk.raw = value;

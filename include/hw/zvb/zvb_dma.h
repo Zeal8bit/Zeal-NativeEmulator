@@ -20,12 +20,19 @@
 #define DMA_REG_DESC_ADDR0 0x1
 #define DMA_REG_DESC_ADDR1 0x2
 #define DMA_REG_DESC_ADDR2 0x3
+#define DMA_REG_ALPHA_VAL  0x8
 #define DMA_REG_CLK_DIV    0x9
 
 #define DMA_CTRL_START     0x80
 
 #define DMA_OP_INC  0
 #define DMA_OP_DEC  1
+
+/* Descriptor flags, in the byte at offset 8 */
+#define DMA_FLAG_LAST   (1u << 0)
+#define DMA_FLAG_FILL   (1u << 5)   /* rd_addr's low byte is the pattern */
+#define DMA_FLAG_ALPHA  (1u << 6)   /* bytes equal to ALPHA_VAL are not written */
+#define DMA_FLAG_2D     (1u << 7)   /* width/height/strides descriptor */
 
 /**
  * @brief DMA clock register type
@@ -67,6 +74,16 @@ typedef struct {
     uint32_t wr_addr;
     uint16_t remaining;
     uint16_t batch_remaining;
+    /* 2D / fill / alpha state decoded from the current descriptor */
+    uint8_t  alpha_val;
+    uint16_t width;             /* Row width in bytes, 2D mode only */
+    uint16_t column_remaining;  /* Bytes left in the current row */
+    uint8_t  height;            /* Rows left, including the current one */
+    uint8_t  rd_stride;         /* Stored divided by 4, like the hardware */
+    uint8_t  wr_stride;
+    bool     fill;
+    bool     alpha;
+    bool     ext_2d;
     /* MMU for physical memory access */
     mmu_t* mmu;
     /* CPU-owned request line; must remain valid for the DMA lifetime. */
