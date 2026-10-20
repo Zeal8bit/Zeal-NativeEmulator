@@ -173,6 +173,11 @@ static uint8_t zvb_mem_read(device_t* dev, uint32_t addr)
         if (bank != ZVB_MEM_CONFIG_BANK) {
             return zvb_peripheral_read(zvb, bank, io_addr);
         }
+        /* The DPU is only decoded from the I/O bus, unlike the configuration
+         * registers it shares a range with. Its memory-window aliases are void. */
+        if (io_addr >= ZVB_DPU_REG_ADDR_LO && io_addr <= ZVB_DPU_REG_DATA) {
+            return 0;
+        }
         return zvb_io_read(dev, io_addr);
     }
     return zvb_video_mem_read(zvb, addr);
@@ -293,7 +298,8 @@ static void zvb_mem_write(device_t* dev, uint32_t addr, uint8_t data)
     if (io_addr >= 0) {
         if (bank != ZVB_MEM_CONFIG_BANK) {
             zvb_peripheral_write(zvb, bank, io_addr, data);
-        } else {
+        } else if (io_addr < ZVB_DPU_REG_ADDR_LO || io_addr > ZVB_DPU_REG_DATA) {
+            /* The DPU is only decoded from the I/O bus, see zvb_mem_read. */
             zvb_io_write(dev, io_addr, data);
         }
         return;
@@ -367,6 +373,9 @@ static uint8_t zvb_io_read(device_t* dev, uint32_t addr)
         return ZVB_EMULATED_MINOR;
     } else if (addr == ZVB_IO_MAJOR_REG) {
         return ZVB_EMULATED_MAJOR;
+    } else if (addr >= ZVB_DPU_REG_ADDR_LO && addr <= ZVB_DPU_REG_DATA) {
+        /* DPU: a data access is a 64KB-region memory transfer, not an I/O one */
+        return zvb_dpu_read(&zvb->dpu, addr);
     } else if (addr >= ZVB_IO_SCRAT0_REG && addr <= ZVB_IO_SCRAT3_REG) {
         return zvb->scratch[addr - ZVB_IO_SCRAT0_REG];
     } else if (addr == ZVB_IO_BANK_REG) {
@@ -474,7 +483,9 @@ static void zvb_io_write(device_t* dev, uint32_t addr, uint8_t data)
     zvb_t* zvb = (zvb_t*) dev;
     zvb_sync_sound(zvb, vtimer_now_ns(zvb->timer.clock));
     /* Video Board configuration goes from 0x00 to 0x0F included */
-    if (addr >= ZVB_IO_SCRAT0_REG && addr <= ZVB_IO_SCRAT3_REG) {
+    if (addr >= ZVB_DPU_REG_ADDR_LO && addr <= ZVB_DPU_REG_DATA) {
+        zvb_dpu_write(&zvb->dpu, addr, data);
+    } else if (addr >= ZVB_IO_SCRAT0_REG && addr <= ZVB_IO_SCRAT3_REG) {
         zvb->scratch[addr - ZVB_IO_SCRAT0_REG] = data;
     } else if (addr == ZVB_IO_BANK_REG) {
         zvb->io_bank = data & ZVB_IO_BANK_MASK;
@@ -524,6 +535,7 @@ int zvb_init(zvb_t* dev, vtimer_t* clock, const zvb_config_t* config, mmu_t* mmu
     zvb_crc32_init(&dev->peri_crc32);
     zvb_sound_init(&dev->sound);
     zvb_dma_init(&dev->dma, clock, mmu, bus_requested, !config->dma_disabled);
+    zvb_dpu_init(&dev->dpu, mmu);
     zvb_rpu_init(&dev->rpu);
     zvb_timer_init(&dev->peri_timer, clock, zvb_update_interrupts, dev);
 
@@ -563,6 +575,7 @@ static void zvb_reset(device_t* dev)
     zvb_crc32_reset(&zvb->peri_crc32);
     zvb_sound_reset(&zvb->sound);
     zvb_dma_reset(&zvb->dma);
+    zvb_dpu_reset(&zvb->dpu);
     zvb_rpu_reset(&zvb->rpu);
     zvb_timer_reset(&zvb->peri_timer);
     zvb->mode = MODE_DEFAULT;

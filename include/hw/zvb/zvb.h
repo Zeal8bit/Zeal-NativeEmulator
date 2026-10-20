@@ -21,6 +21,7 @@
 #include "hw/zvb/zvb_crc32.h"
 #include "hw/zvb/zvb_sound.h"
 #include "hw/zvb/zvb_dma.h"
+#include "hw/zvb/zvb_dpu.h"
 #include "hw/zvb/zvb_rpu.h"
 #include "hw/zvb/zvb_timer.h"
 #include "debugger/debugger_types.h"
@@ -191,6 +192,7 @@ typedef struct {
     zvb_crc32_t      peri_crc32;
     zvb_sound_t      sound;
     zvb_dma_t        dma;
+    zvb_dpu_t        dpu;
     zvb_rpu_t        rpu;
     zvb_timer_t      peri_timer;
 

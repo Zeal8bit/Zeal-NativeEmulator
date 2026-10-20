@@ -10,6 +10,7 @@ zvb_sources = files([
     'zvb_tileset.c',
     'zvb_crc32.c',
     'zvb_dma.c',
+    'zvb_dpu.c',
     'zvb_rpu.c',
     'zvb_timer.c',
     'zvb_sound.c'
