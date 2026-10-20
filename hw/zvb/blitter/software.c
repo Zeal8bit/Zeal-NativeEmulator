@@ -17,6 +17,13 @@
 #define BITMAP_256_END                   (288)
 #define BITMAP_320_BORDER                (20)
 #define BITMAP_320_END                   (220)
+/* 4-bit packed linear bitmap, two pixels per byte, even x is the high nibble */
+#define BITMAP4_WIDTH                    (320)
+#define BITMAP4_HEIGHT                   (200)
+#define BITMAP4_FULL_HEIGHT              (240)
+#define BITMAP4_BORDER                   (20)
+#define BITMAP4_PAGE_PIXELS              (64000)
+#define BITMAP4_BORDER_COLOR             (0)
 #define LOWRES_WIDTH                     (320)
 #define LOWRES_HEIGHT                    (240)
 #define BITMAP_BORDER_ADDR               (0xffff)
@@ -144,7 +151,7 @@ static bool low_resolution(const zvb_t* zvb)
 {
     return zvb->mode == MODE_TEXT_320 || zvb_is_bitmap_mode(zvb) ||
            zvb->mode == MODE_GFX_320_8BIT || zvb->mode == MODE_GFX_320_4BIT ||
-           zvb->mode == MODE_GFX_320_8BIT_8X8;
+           zvb->mode == MODE_GFX_320_8BIT_8X8 || zvb_is_bitmap4_mode(zvb);
 }
 
 static void render_text_scanline(zvb_t* zvb, int y, uint16_t* output)
@@ -198,10 +205,44 @@ void zvb_blitter_prepare_render_bitmap_mode(zvb_t* zvb)
     (void)zvb;
 }
 
-static void render_bitmap_scanline(zvb_t* zvb, int y, uint16_t* output)
+static void render_bitmap_scanline(zvb_t* zvb, int y, uint16_t* output,
+                                   const uint16_t* sprites, const uint8_t* sprite_flags,
+                                   int width)
 {
     const uint8_t* vram = zvb->tileset.raw;
     const uint16_t* pal = zvb_get_palette(zvb);
+    const bool sprites_ena = zvb->status.bitmap_spr_ena;
+
+    if (zvb_is_bitmap4_mode(zvb)) {
+        const bool full = (zvb->mode == MODE_BITMAP_320_240_4BIT);
+        const int top = full ? 0 : BITMAP4_BORDER;
+        const int bottom = full ? BITMAP4_FULL_HEIGHT : BITMAP4_BORDER + BITMAP4_HEIGHT;
+        const int bank = (zvb->bitmap_ctrl & ZVB_BITMAP_CTRL_BANK_MASK) << 4;
+        const int page = (!full && (zvb->bitmap_ctrl & (1u << ZVB_BITMAP_CTRL_PAGE_BIT))) ?
+                         BITMAP4_PAGE_PIXELS : 0;
+        if (y < top || y >= bottom) {
+            /* Top/bottom border: the compositor forces palette entry 0 */
+            for (int x = 0; x < width; x++) {
+                output[x] = pal[BITMAP4_BORDER_COLOR];
+            }
+            return;
+        }
+        /* The framebuffer is addressed in *pixels*, two per byte */
+        const int row_base = (y - top) * BITMAP4_WIDTH + page;
+        for (int x = 0; x < width; x++) {
+            int px = row_base + x;
+            uint8_t byte = vram[(px >> 1) & (ZVB_TILESET_SIZE - 1)];
+            uint8_t nibble = (px & 1) ? (byte & 0x0f) : (byte >> 4);
+            uint16_t pixel = pal[(nibble + bank) & COLOR_INDEX_MASK];
+            /* Sprite pixels are 4bpp here, transparent when their low nibble is 0 */
+            if (sprites_ena && (sprite_flags[x] & SPRITE_OPAQUE)) {
+                pixel = sprites[x];
+            }
+            output[x] = pixel;
+        }
+        return;
+    }
+
     const uint16_t border = pal[vram[BITMAP_BORDER_ADDR]];
     if (zvb->mode == MODE_BITMAP_256) {
         for (int x = 0; x < BITMAP_256_BORDER; x++) {
@@ -209,7 +250,11 @@ static void render_bitmap_scanline(zvb_t* zvb, int y, uint16_t* output)
         }
         const uint8_t* row = vram + y * BITMAP_256_WIDTH;
         for (int x = 0; x < BITMAP_256_WIDTH; x++) {
-            output[BITMAP_256_BORDER + x] = pal[row[x]];
+            uint16_t pixel = pal[row[x]];
+            if (sprites_ena && (sprite_flags[BITMAP_256_BORDER + x] & SPRITE_OPAQUE)) {
+                pixel = sprites[BITMAP_256_BORDER + x];
+            }
+            output[BITMAP_256_BORDER + x] = pixel;
         }
         for (int x = BITMAP_256_END; x < LOWRES_WIDTH; x++) {
             output[x] = border;
@@ -217,7 +262,11 @@ static void render_bitmap_scanline(zvb_t* zvb, int y, uint16_t* output)
     } else if (y >= BITMAP_320_BORDER && y < BITMAP_320_END) {
         const uint8_t* row = vram + (y - BITMAP_320_BORDER) * LOWRES_WIDTH;
         for (int x = 0; x < LOWRES_WIDTH; x++) {
-            output[x] = pal[row[x]];
+            uint16_t pixel = pal[row[x]];
+            if (sprites_ena && (sprite_flags[x] & SPRITE_OPAQUE)) {
+                pixel = sprites[x];
+            }
+            output[x] = pixel;
         }
     } else {
         for (int x = 0; x < LOWRES_WIDTH; x++) {
@@ -523,8 +572,13 @@ static void render_scanline(zvb_t* zvb, int y, uint16_t* output)
 {
     if (zvb_is_text_mode(zvb)) {
         render_text_scanline(zvb, y, output);
-    } else if (zvb_is_bitmap_mode(zvb)) {
-        render_bitmap_scanline(zvb, y, output);
+    } else if (zvb_is_bitmap_mode(zvb) || zvb_is_bitmap4_mode(zvb)) {
+        uint16_t sprites[FB_WIDTH];
+        uint8_t flags[FB_WIDTH];
+        const uint16_t* pal = zvb_get_palette(zvb);
+        const int width = low_resolution(zvb) ? LOWRES_WIDTH : FB_WIDTH;
+        zvb_blitter_sprites_scanline(zvb, y, sprites, flags, pal);
+        render_bitmap_scanline(zvb, y, output, sprites, flags, width);
     } else {
         uint16_t sprites[FB_WIDTH];
         uint8_t flags[FB_WIDTH];

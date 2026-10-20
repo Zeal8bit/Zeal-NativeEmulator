@@ -380,6 +380,8 @@ static uint8_t zvb_io_read(device_t* dev, uint32_t addr)
         return zvb_dpu_read(&zvb->dpu, addr);
     } else if (addr >= ZVB_IO_SCRAT0_REG && addr <= ZVB_IO_SCRAT3_REG) {
         return zvb->scratch[addr - ZVB_IO_SCRAT0_REG];
+    } else if (addr == ZVB_IO_BITMAP_CTRL_REG) {
+        return zvb->bitmap_ctrl;
     } else if (addr == ZVB_IO_BANK_REG) {
         return zvb->io_bank;
     } else if (addr == ZVB_MEM_START_REG) {
@@ -432,6 +434,7 @@ static void zvb_io_write_control(zvb_t* zvb, uint32_t addr, uint8_t value)
             if (zvb->status.v_blank) {
                 zvb->screen_enabled = status.vid_ena;
             }
+            zvb->status.bitmap_spr_ena = status.bitmap_spr_ena;
             zvb->status.h_int_ena = status.h_int_ena;
             zvb->status.v_int_ena = status.v_int_ena;
             zvb_update_interrupts(zvb);
@@ -492,6 +495,8 @@ static void zvb_io_write(device_t* dev, uint32_t addr, uint8_t data)
         zvb_dpu_write(&zvb->dpu, addr, data);
     } else if (addr >= ZVB_IO_SCRAT0_REG && addr <= ZVB_IO_SCRAT3_REG) {
         zvb->scratch[addr - ZVB_IO_SCRAT0_REG] = data;
+    } else if (addr == ZVB_IO_BITMAP_CTRL_REG) {
+        zvb->bitmap_ctrl = data;
     } else if (addr == ZVB_IO_BANK_REG) {
         zvb->io_bank = data & ZVB_IO_BANK_MASK;
     } else if (addr == ZVB_MEM_START_REG) {
@@ -589,6 +594,7 @@ static void zvb_reset(device_t* dev)
     memset(&zvb->ctrl, 0, sizeof(zvb->ctrl));
     zvb->status.raw = ZVB_RESET_STATUS;
     zvb->screen_enabled = false;
+    zvb->bitmap_ctrl = 0;
     zvb->io_bank = 0;
     zvb->blank_latches = 0;
     vtimer_cancel(&zvb->timer);
@@ -631,6 +637,8 @@ bool zvb_prepare_render(zvb_t* zvb)
 
         case MODE_BITMAP_256:
         case MODE_BITMAP_320:
+        case MODE_BITMAP_320_200_4BIT:
+        case MODE_BITMAP_320_240_4BIT:
             zvb_blitter_prepare_render_bitmap_mode(zvb);
             break;
 
@@ -673,6 +681,8 @@ void zvb_render(zvb_t* zvb)
 
             case MODE_BITMAP_256:
             case MODE_BITMAP_320:
+            case MODE_BITMAP_320_200_4BIT:
+            case MODE_BITMAP_320_240_4BIT:
                 zvb_blitter_render_bitmap_mode(zvb);
                 break;
 

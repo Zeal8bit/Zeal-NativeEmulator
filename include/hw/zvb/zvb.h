@@ -58,6 +58,7 @@
 #define ZVB_IO_REV_REG      0x00
 #define ZVB_IO_MINOR_REG    0x01
 #define ZVB_IO_MAJOR_REG    0x02
+#define ZVB_IO_BITMAP_CTRL_REG 0x0c
 #define ZVB_IO_SCRAT0_REG   0x08
 #define ZVB_IO_SCRAT1_REG   0x09
 #define ZVB_IO_SCRAT2_REG   0x0a
@@ -110,6 +111,14 @@
 
 
 /**
+ * @brief BITMAP_CTRL register (0x8c): 4-bit linear bitmap controls
+ */
+#define ZVB_BITMAP_CTRL_BANK_MASK   0x0f    /* palette bank, upper palette bits */
+#define ZVB_BITMAP_CTRL_PAGE_BIT    4       /* displayed page, 320x200 mode only */
+#define ZVB_BITMAP_CTRL_PAGE_DEFER  5       /* reserved, not wired */
+#define ZVB_BITMAP_CTRL_SPR_8X8     6       /* 8x8 sprites in the bitmap modes */
+
+/**
  * @brief Macros for the raster state
  */
 #define STATE_RENDERING     0     // Raster in non-vblank area
@@ -132,7 +141,9 @@ typedef enum {
     MODE_GFX_640_4BIT = 6,
     MODE_GFX_320_4BIT = 7,
     MODE_GFX_320_8BIT_8X8 = 8,
-    MODE_LAST         = MODE_GFX_320_8BIT_8X8,
+    MODE_BITMAP_320_200_4BIT = 9,
+    MODE_BITMAP_320_240_4BIT = 10,
+    MODE_LAST         = MODE_BITMAP_320_240_4BIT,
     MODE_DEFAULT      = MODE_TEXT_640,
 } zvb_video_mode_t;
 
@@ -146,7 +157,8 @@ typedef union {
         uint8_t v_blank : 1;
         uint8_t h_int_ena : 1;
         uint8_t v_int_ena : 1;
-        uint8_t rsvd    : 3;
+        uint8_t rsvd    : 2;
+        uint8_t bitmap_spr_ena : 1;
         uint8_t vid_ena : 1;
     };
     uint8_t raw;
@@ -209,6 +221,7 @@ typedef struct {
     zvb_status_t     status;
     zvb_ctrl_t       ctrl;
     bool             screen_enabled; /* VGA enable latched during vertical blank */
+    uint8_t          bitmap_ctrl;    /* 4-bit linear bitmap: palette bank + page */
     uint8_t          io_bank;
     uint8_t          scratch[4];
     uint8_t          blank_latches;
@@ -239,6 +252,15 @@ static inline bool zvb_is_bitmap_mode(const zvb_t* zvb)
     return zvb->mode == MODE_BITMAP_256 || zvb->mode == MODE_BITMAP_320;
 }
 
+/**
+ * @brief 4-bit packed linear bitmap modes (9 and 10)
+ */
+static inline bool zvb_is_bitmap4_mode(const zvb_t* zvb)
+{
+    return zvb->mode == MODE_BITMAP_320_200_4BIT ||
+           zvb->mode == MODE_BITMAP_320_240_4BIT;
+}
+
 static inline bool zvb_is_gfx_mode(const zvb_t* zvb)
 {
     return zvb->mode == MODE_GFX_640_8BIT ||
@@ -266,13 +288,14 @@ static inline bool zvb_is_320_mode(const zvb_t* zvb)
 {
     return zvb->mode == MODE_TEXT_320 || zvb->mode == MODE_BITMAP_320 ||
            zvb->mode == MODE_GFX_320_8BIT || zvb->mode == MODE_GFX_320_4BIT ||
-           zvb->mode == MODE_GFX_320_8BIT_8X8;
+           zvb->mode == MODE_GFX_320_8BIT_8X8 || zvb_is_bitmap4_mode(zvb);
 }
 
 /* Modes using 4-bit palette indices out of the tileset. */
 static inline bool zvb_is_4bit_mode(const zvb_t* zvb)
 {
-    return zvb->mode == MODE_GFX_640_4BIT || zvb->mode == MODE_GFX_320_4BIT;
+    return zvb->mode == MODE_GFX_640_4BIT || zvb->mode == MODE_GFX_320_4BIT ||
+           zvb_is_bitmap4_mode(zvb);
 }
 
 static inline int zvb_screen_width(const zvb_t* zvb)
