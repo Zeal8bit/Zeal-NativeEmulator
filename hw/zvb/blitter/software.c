@@ -290,10 +290,14 @@ static void zvb_blitter_sprites_scanline(zvb_t* zvb, int scanline,
 {
     const zvb_sprite_t* sprites = zvb->sprites.data;
     const uint8_t* tileset = zvb->tileset.raw;
-    const bool tile_8x8 = zvb_is_8x8_mode(zvb);
-    const bool color_4bit = zvb_is_4bit_mode(zvb);
+    const bool bitmap_mode = zvb_is_bitmap_mode(zvb) || zvb_is_bitmap4_mode(zvb);
+    /* The 8x8 sprite datapath is always used by the 8x8 tile mode and can be
+     * selected in the bitmap modes through BITMAP_CTRL[6]. */
+    const bool tile_8x8 = zvb_is_8x8_mode(zvb) ||
+                          (bitmap_mode && (zvb->bitmap_ctrl & (1u << ZVB_BITMAP_CTRL_SPR_8X8)) != 0);
     const int tile_w = tile_8x8 ? TILE_8X8 : TILE_W;
-    const int scr_w = zvb_screen_width(zvb);
+    const bool color_4bit = zvb_is_4bit_mode(zvb);
+    const int scr_w = bitmap_mode ? 320 : zvb_screen_width(zvb);
 
     memset(sprites_scanline, 0, scr_w * sizeof(uint16_t));
     memset(sprites_flags, 0, scr_w);
@@ -306,15 +310,31 @@ static void zvb_blitter_sprites_scanline(zvb_t* zvb, int scanline,
         uint8_t sprite_idx = visible_sprites[si];
         const zvb_sprite_t* sp = &sprites[sprite_idx];
 
-        int sy = (int)sp->y - TILE_H;
-        /* In 8x8 mode the double-height flag adds 8 lines instead of 16 */
+        /* The sprite attributes carry a +16 bias, and the hardware's output
+         * pipeline delays the visible sprite by one pixel/line. Vertically the
+         * 8x8 datapath starts at attr-8, the 16x16 one at attr-15. */
+        const int sy = (int)sp->y - (tile_8x8 ? TILE_8X8 : TILE_H);
         const int sh = tile_8x8 ? (sp->extra_flags.bitmap.height_32 ? 16 : 8)
                                 : zvb_sprite_height(sp);
         if (scanline >= sy + sh) {
             continue;
         }
 
-        int sx = (int)sp->x - TILE_W;
+        const int sx = (int)sp->x - (TILE_W - 1);
+        int sp_oy = scanline - sy;
+        if (sp->flags.bitmap.flip_y) {
+            sp_oy = sh - 1 - sp_oy;
+        }
+
+        /* In 8x8 mode, bit 8 of the sprite flags extends the tile index to 9
+         * bits (1024 tiles); elsewhere it selects the second 4bpp tile set. */
+        int tile_num = sp->flags.bitmap.tile_number;
+        if (tile_8x8) {
+            tile_num |= (int)sp->flags.bitmap.tileset_idx << 8;
+        } else if (sp->flags.bitmap.tileset_idx && color_4bit) {
+            tile_num += TILE_HIGH_BANK;
+        }
+
         int start_x = sx;
         int end_x = sx + tile_w;
         if (start_x < 0) {
@@ -325,25 +345,29 @@ static void zvb_blitter_sprites_scanline(zvb_t* zvb, int scanline,
         }
 
         for (int px = start_x; px < end_x; px++) {
+            int sp_ox = px - sx;
+            if (sp->flags.bitmap.flip_x) {
+                sp_ox = (tile_w - 1) - sp_ox;
+            }
+
             uint8_t color_idx;
             if (tile_8x8) {
-                int sp_ox = px - sx;
-                if (sp->flags.bitmap.flip_x) {
-                    sp_ox = (TILE_8X8 - 1) - sp_ox;
+                const int pixel_addr = tile_num * TILESET_BYTES_PER_TILE_8X8 +
+                                       sp_oy * TILE_8X8 + sp_ox;
+                if (color_4bit) {
+                    const int byte_addr = (sp->flags.bitmap.tileset_idx ? 0x8000 : 0) |
+                                          ((pixel_addr & 0x7fff) >> 1);
+                    const uint8_t byte = tileset[byte_addr & 0xffff];
+                    color_idx = (pixel_addr & 1) ? (byte & TILE_COLOR_MASK) : (byte >> 4);
+                } else {
+                    color_idx = tileset[pixel_addr & 0xffff];
                 }
-                int sp_oy = scanline - sy;
-                if (sp->flags.bitmap.flip_y) {
-                    sp_oy = sh - 1 - sp_oy;
-                }
-                /* Bit 8 of the flags extends the tile index to 9 bits (1024
-                 * tiles) in 8x8 mode; it selects the second 4bpp bank elsewhere. */
-                const int tile_num = sp->flags.bitmap.tile_number |
-                                     ((int)sp->flags.bitmap.tileset_idx << 8);
-                const int byte_idx = tile_num * TILESET_BYTES_PER_TILE_8X8 +
-                                     sp_oy * TILE_8X8 + sp_ox;
-                color_idx = tileset[byte_idx];
+            } else if (color_4bit) {
+                color_idx = tileset_4bit(tileset, tile_num * TILESET_BYTES_PER_TILE +
+                                                  sp_oy * TILE_W + sp_ox);
             } else {
-                color_idx = zvb_sprite_pixel(sp, color_4bit, tileset, px - sx, scanline - sy);
+                color_idx = tileset[tile_num * TILESET_BYTES_PER_TILE +
+                                    sp_oy * TILE_W + sp_ox];
             }
 
             if (color_idx == 0) {
