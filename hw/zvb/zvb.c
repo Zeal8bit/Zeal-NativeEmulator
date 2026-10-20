@@ -132,6 +132,8 @@ static uint8_t zvb_peripheral_read(zvb_t* zvb, uint8_t bank, uint32_t addr)
             return zvb_timer_read(&zvb->peri_timer, addr);
         case ZVB_IO_MAPPING_MATH:
             return zvb_math_read(&zvb->math, addr);
+        case ZVB_IO_MAPPING_AFFINE:
+            return zvb_affine_read(&zvb->affine, addr);
         default:
             return 0;
     }
@@ -477,6 +479,9 @@ static void zvb_peripheral_write(zvb_t* zvb, uint8_t bank, uint32_t subaddr, uin
         case ZVB_IO_MAPPING_MATH:
             zvb_math_write(&zvb->math, subaddr, data);
             break;
+        case ZVB_IO_MAPPING_AFFINE:
+            zvb_affine_write(&zvb->affine, subaddr, data);
+            break;
         default:
             break;
     }
@@ -547,6 +552,7 @@ int zvb_init(zvb_t* dev, vtimer_t* clock, const zvb_config_t* config, mmu_t* mmu
     zvb_dma_init(&dev->dma, clock, mmu, bus_requested, !config->dma_disabled);
     zvb_dpu_init(&dev->dpu, mmu);
     zvb_math_init(&dev->math);
+    zvb_affine_init(&dev->affine);
     zvb_rpu_init(&dev->rpu);
     zvb_timer_init(&dev->peri_timer, clock, zvb_update_interrupts, dev);
 
@@ -588,6 +594,7 @@ static void zvb_reset(device_t* dev)
     zvb_dma_reset(&zvb->dma);
     zvb_dpu_reset(&zvb->dpu);
     zvb_math_reset(&zvb->math);
+    zvb_affine_reset(&zvb->affine);
     zvb_rpu_reset(&zvb->rpu);
     zvb_timer_reset(&zvb->peri_timer);
     zvb->mode = MODE_DEFAULT;

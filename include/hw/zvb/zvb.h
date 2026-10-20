@@ -23,6 +23,7 @@
 #include "hw/zvb/zvb_dma.h"
 #include "hw/zvb/zvb_dpu.h"
 #include "hw/zvb/zvb_math.h"
+#include "hw/zvb/zvb_affine.h"
 #include "hw/zvb/zvb_rpu.h"
 #include "hw/zvb/zvb_timer.h"
 #include "debugger/debugger_types.h"
@@ -210,6 +211,7 @@ typedef struct {
     zvb_dma_t        dma;
     zvb_dpu_t        dpu;
     zvb_math_t       math;
+    zvb_affine_t     affine;
     zvb_rpu_t        rpu;
     zvb_timer_t      peri_timer;
 

@@ -374,7 +374,53 @@ typedef struct {
     const uint16_t* sprites;
     const uint8_t* sprite_flags;
     const uint16_t* palette;
+    /* Affine2D on either layer: the line constants replace px + scroll */
+    bool affine_l0;
+    bool affine_l1;
+    const zvb_affine_line_t* l0_line;
+    const zvb_affine_line_t* l1_line;
 } gfx_scanline_params_t;
+
+/* Out-of-range affine coordinates fall back to the all-ones coordinate,
+ * which is what the hardware uses for its "void" area. */
+#define ZVB_AFFINE_VOID_X   (0x7ff)
+#define ZVB_AFFINE_VOID_Y   (0x3ff)
+
+/**
+ * @brief Source pixel of one screen pixel: affine transform or plain scroll.
+ */
+static inline void gfx_source_px(int px, int py, bool affine,
+                                 const zvb_affine_line_t* line,
+                                 int scroll_x, int scroll_y, int* sx, int* sy)
+{
+    if (affine) {
+        int u, v;
+        bool overflow;
+        zvb_affine_pixel(line, px, &u, &v, &overflow);
+        if (overflow) {
+            *sx = ZVB_AFFINE_VOID_X;
+            *sy = ZVB_AFFINE_VOID_Y;
+        } else {
+            *sx = u;
+            *sy = v;
+        }
+    } else {
+        *sx = (px + scroll_x) % TILEMAP_PIXEL_WIDTH;
+        *sy = (py + scroll_y) % TILEMAP_PIXEL_HEIGHT;
+    }
+}
+
+/**
+ * @brief Tilemap cell of a source pixel; the address is 12 bits wide.
+ */
+static inline int gfx_cell(int sx, int sy, int tile_size)
+{
+    int cell = (sy / tile_size) * COLS + (sx / tile_size);
+    if (cell >= ZVB_TILEMAP_SIZE) {
+        cell = (cell & 0x0fff) % ZVB_TILEMAP_SIZE;
+    }
+    return cell;
+}
 
 static void render_gfx_4bit_scanline(const zvb_t* zvb, const gfx_scanline_params_t* params)
 {
@@ -387,49 +433,39 @@ static void render_gfx_4bit_scanline(const zvb_t* zvb, const gfx_scanline_params
     const uint8_t* layer0   = zvb->layers.raw_layer0;
     const uint8_t* layer1   = zvb->layers.raw_layer1;
     const uint8_t* tileset  = zvb->tileset.raw;
-    int scroll_x = (int)zvb->ctrl.l0_scroll_x;
-    int scroll_y = (int)zvb->ctrl.l0_scroll_y;
+    const int scroll_x = (int)zvb->ctrl.l0_scroll_x;
+    const int scroll_y = (int)zvb->ctrl.l0_scroll_y;
 
-    int l0_py = (py + scroll_y) % TILEMAP_PIXEL_HEIGHT;
-    int l0_ty = l0_py / TILE_H;
-    int l0_oy = l0_py % TILE_H;
+    for (int px = 0; px < width; px++) {
+        int sx, sy;
+        gfx_source_px(px, py, params->affine_l0, params->l0_line, scroll_x, scroll_y, &sx, &sy);
+        const int cell = gfx_cell(sx, sy, TILE_W);
 
-    for (int px = 0; px < width; ) {
-        int l0_px  = (px + scroll_x) % TILEMAP_PIXEL_WIDTH;
-        int l0_tx  = l0_px / TILE_W;
-        int l0_ox  = l0_px % TILE_W;
-        int burst  = TILE_W - l0_ox;
-        if (px + burst > width) {
-            burst = width - px;
-        }
-
-        uint8_t l0_tile = layer0[l0_tx + l0_ty * COLS];
-        int attr        = layer1[l0_tx + l0_ty * COLS];
+        uint8_t l0_tile = layer0[cell];
+        int attr        = layer1[cell];
         int tile_idx    = l0_tile;
         if (attr & TILE_ATTR_HIGH_BANK) {
             tile_idx += TILE_HIGH_BANK;
         }
 
-        int oy       = (attr & TILE_ATTR_FLIP_Y) ? (TILE_H - 1) - l0_oy : l0_oy;
-        int row_base = tile_idx * TILESET_BYTES_PER_TILE + oy * TILE_W;
-
-        for (int i = 0; i < burst; i++, px++) {
-            int ox = l0_ox + i;
-            if (attr & TILE_ATTR_FLIP_X) {
-                ox = (TILE_W - 1) - ox;
-            }
-
-            uint8_t nibble    = tileset_4bit(tileset, row_base + ox);
-            uint8_t color_idx = (uint8_t)((attr & TILE_ATTR_PALETTE) + nibble);
-            uint16_t pixel_rgb = pal_rgb[color_idx];
-
-            uint16_t sp = sprites_scanline[px];
-            if (sprites_flags[px] & SPRITE_OPAQUE) {
-                pixel_rgb = sp;
-            }
-
-            output[px] = pixel_rgb;
+        int ox = sx % TILE_W;
+        int oy = sy % TILE_H;
+        if (attr & TILE_ATTR_FLIP_X) {
+            ox = (TILE_W - 1) - ox;
         }
+        if (attr & TILE_ATTR_FLIP_Y) {
+            oy = (TILE_H - 1) - oy;
+        }
+
+        uint8_t nibble    = tileset_4bit(tileset, tile_idx * TILESET_BYTES_PER_TILE + oy * TILE_W + ox);
+        uint8_t color_idx = (uint8_t)((attr & TILE_ATTR_PALETTE) + nibble);
+        uint16_t pixel_rgb = pal_rgb[color_idx];
+
+        if (sprites_flags[px] & SPRITE_OPAQUE) {
+            pixel_rgb = sprites_scanline[px];
+        }
+
+        output[px] = pixel_rgb;
     }
 }
 
@@ -444,67 +480,42 @@ static void render_gfx_8bit_scanline(const zvb_t* zvb, const gfx_scanline_params
     const uint8_t* layer0   = zvb->layers.raw_layer0;
     const uint8_t* layer1   = zvb->layers.raw_layer1;
     const uint8_t* tileset  = zvb->tileset.raw;
-    int scroll_l0_x = (int)zvb->ctrl.l0_scroll_x;
-    int scroll_l0_y = (int)zvb->ctrl.l0_scroll_y;
-    int scroll_l1_x = (int)zvb->ctrl.l1_scroll_x;
-    int scroll_l1_y = (int)zvb->ctrl.l1_scroll_y;
+    const int scroll_l0_x = (int)zvb->ctrl.l0_scroll_x;
+    const int scroll_l0_y = (int)zvb->ctrl.l0_scroll_y;
+    const int scroll_l1_x = (int)zvb->ctrl.l1_scroll_x;
+    const int scroll_l1_y = (int)zvb->ctrl.l1_scroll_y;
 
-    int l0_py = (py + scroll_l0_y) % TILEMAP_PIXEL_HEIGHT;
-    int l1_py = (py + scroll_l1_y) % TILEMAP_PIXEL_HEIGHT;
-    int l0_ty = l0_py / TILE_H;
-    int l1_ty = l1_py / TILE_H;
-    int l0_oy = l0_py % TILE_H;
-    int l1_oy = l1_py % TILE_H;
+    for (int px = 0; px < width; px++) {
+        int sx0, sy0, sx1, sy1;
+        gfx_source_px(px, py, params->affine_l0, params->l0_line,
+                      scroll_l0_x, scroll_l0_y, &sx0, &sy0);
+        gfx_source_px(px, py, params->affine_l1, params->l1_line,
+                      scroll_l1_x, scroll_l1_y, &sx1, &sy1);
 
-    for (int px = 0; px < width; ) {
-        int l0_px  = (px + scroll_l0_x) % TILEMAP_PIXEL_WIDTH;
-        int l0_tx  = l0_px / TILE_W;
-        int l0_ox  = l0_px % TILE_W;
-        int burst  = TILE_W - l0_ox;
-        if (px + burst > width) {
-            burst = width - px;
+        const int cell0 = gfx_cell(sx0, sy0, TILE_W);
+        const int cell1 = gfx_cell(sx1, sy1, TILE_W);
+        const int l0c = tileset[layer0[cell0] * TILESET_BYTES_PER_TILE +
+                                (sy0 % TILE_H) * TILE_W + (sx0 % TILE_W)];
+        const int l1c = tileset[layer1[cell1] * TILESET_BYTES_PER_TILE +
+                                (sy1 % TILE_H) * TILE_W + (sx1 % TILE_W)];
+
+        uint16_t pixel_rgb;
+        int opaque = 0;
+        if (l1c == 0) {
+            pixel_rgb = pal_rgb[l0c];
+        } else {
+            pixel_rgb = pal_rgb[l1c];
+            opaque = 1;
         }
 
-        int l1_px  = (px + scroll_l1_x) % TILEMAP_PIXEL_WIDTH;
-        int l1_tx  = l1_px / TILE_W;
-        int l1_ox  = l1_px % TILE_W;
-        int l1_rem = TILE_W - l1_ox;
-        if (l1_rem < burst) {
-            burst = l1_rem;
+        if ((sprites_flags[px] & SPRITE_OPAQUE) &&
+            !(opaque && (sprites_flags[px] & SPRITE_BEHIND_FG))) {
+            pixel_rgb = sprites_scanline[px];
         }
 
-        uint8_t l0_tile = layer0[l0_tx + l0_ty * COLS];
-        uint8_t l1_tile = layer1[l1_tx + l1_ty * COLS];
-
-        const uint8_t* l0_row =
-            &tileset[l0_tile * TILESET_BYTES_PER_TILE + l0_oy * TILE_W];
-        const uint8_t* l1_row =
-            &tileset[l1_tile * TILESET_BYTES_PER_TILE + l1_oy * TILE_W];
-
-        for (int i = 0; i < burst; i++, px++) {
-            int l0c = l0_row[l0_ox + i];
-            int l1c = l1_row[l1_ox + i];
-
-            uint16_t pixel_rgb;
-            int opaque = 0;
-            if (l1c == 0) {
-                pixel_rgb = pal_rgb[l0c];
-            } else {
-                pixel_rgb = pal_rgb[l1c];
-                opaque = 1;
-            }
-
-            uint16_t sp = sprites_scanline[px];
-            if ((sprites_flags[px] & SPRITE_OPAQUE) &&
-                !(opaque && (sprites_flags[px] & SPRITE_BEHIND_FG))) {
-                pixel_rgb = sp;
-            }
-
-            output[px] = pixel_rgb;
-        }
+        output[px] = pixel_rgb;
     }
 }
-
 
 /**
  * @brief 8x8 tile mode scanline (mode 8).
@@ -530,19 +541,14 @@ static void render_gfx_8x8_scanline(const zvb_t* zvb, const gfx_scanline_params_
     const int scroll_x = (int)zvb->ctrl.l0_scroll_x;
     const int scroll_y = (int)zvb->ctrl.l0_scroll_y;
 
-    /* The hardware wraps the render coordinates at 1280x640 for every tile
-     * mode; this map is only 640x320, so out-of-range scroll values alias into
-     * the map, which is also what the tilemap address truncation does. */
-    const int l0_py = (py + scroll_y) % 640;
-    const int row_base = (l0_py / TILE_8X8) * COLS;
-
     for (int px = 0; px < width; px++) {
-        const int l0_px = (px + scroll_x) % 1280;
-        const int cell = (row_base + l0_px / TILE_8X8) % ZVB_TILEMAP_SIZE;
+        int sx, sy;
+        gfx_source_px(px, py, params->affine_l0, params->l0_line, scroll_x, scroll_y, &sx, &sy);
+        const int cell = gfx_cell(sx, sy, TILE_8X8);
         const int attr = layer1[cell];
 
-        int ox = l0_px % TILE_8X8;
-        int oy = l0_py % TILE_8X8;
+        int ox = sx % TILE_8X8;
+        int oy = sy % TILE_8X8;
         if (attr & TILE_8X8_ATTR_FLIP_X) {
             ox = (TILE_8X8 - 1) - ox;
         }
@@ -585,6 +591,25 @@ static void render_scanline(zvb_t* zvb, int y, uint16_t* output)
         const uint16_t* pal = zvb_get_palette(zvb);
         const int width = low_resolution(zvb) ? LOWRES_WIDTH : FB_WIDTH;
         zvb_blitter_sprites_scanline(zvb, y, sprites, flags, pal);
+
+        /* Affine2D, when enabled, replaces the scrolled coordinates of the
+         * selected layer with the per-scanline transform. */
+        const bool affine_on = zvb->affine.enable;
+        const bool affine_l0 = affine_on && !zvb->affine.layer;
+        const bool affine_l1 = affine_on && zvb->affine.layer;
+        zvb_affine_line_t l0_line = { 0 };
+        zvb_affine_line_t l1_line = { 0 };
+        if (affine_l0) {
+            zvb_affine_begin_line(&zvb->affine, y,
+                                  (int)zvb->ctrl.l0_scroll_x, (int)zvb->ctrl.l0_scroll_y,
+                                  &l0_line);
+        }
+        if (affine_l1) {
+            zvb_affine_begin_line(&zvb->affine, y,
+                                  (int)zvb->ctrl.l0_scroll_x, (int)zvb->ctrl.l0_scroll_y,
+                                  &l1_line);
+        }
+
         const gfx_scanline_params_t params = {
             .y = y,
             .width = width,
@@ -592,6 +617,10 @@ static void render_scanline(zvb_t* zvb, int y, uint16_t* output)
             .sprites = sprites,
             .sprite_flags = flags,
             .palette = pal,
+            .affine_l0 = affine_l0,
+            .affine_l1 = affine_l1,
+            .l0_line = &l0_line,
+            .l1_line = &l1_line,
         };
         if (zvb_is_4bit_mode(zvb)) {
             render_gfx_4bit_scanline(zvb, &params);
