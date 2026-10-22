@@ -561,7 +561,8 @@ uint8_t zvb_sound_read(zvb_sound_t* sound, uint32_t port)
             if (wavetable) {
                 return tbl->loop_start;
             }
-            return (uint8_t)((voice->env_decay << 4) | (voice->env_attack & 0xf));
+            /* attack in [7:4], decay in [3:0], like the hardware readback */
+            return (uint8_t)(((voice->env_attack & 0xf) << 4) | (voice->env_decay & 0xf));
         case REG_ENV_S:
             if (wavetable) {
                 return tbl->loop_end;
@@ -645,8 +646,8 @@ void zvb_sound_write(zvb_sound_t* sound, uint32_t port, uint8_t value)
                 /* Writing the start seeks the play pointer to that entry */
                 tbl->phase = 0;
             } else {
-                voice->env_attack = value & 0xf;
-                voice->env_decay = (value >> 4) & 0xf;
+                voice->env_attack = (value >> 4) & 0xf;
+                voice->env_decay = value & 0xf;
             }
             break;
 
