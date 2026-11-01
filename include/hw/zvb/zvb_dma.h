@@ -20,6 +20,13 @@
 #define DMA_REG_DESC_ADDR0 0x1
 #define DMA_REG_DESC_ADDR1 0x2
 #define DMA_REG_DESC_ADDR2 0x3
+/* Alpha mode, kept in its own register so a start write cannot alter it:
+ * bit 0 selects the 4bpp nibble substitution (ALPHA_VAL low nibble is the key,
+ * high nibble the replacement), bit 1 skips bytes whose two nibbles are the
+ * key in that mode. */
+#define DMA_REG_ALPHA_MODE 0x7
+#define DMA_ALPHA_MODE_NIBBLE  0x01
+#define DMA_ALPHA_MODE_SKIP    0x02
 #define DMA_REG_ALPHA_VAL  0x8
 #define DMA_REG_CLK_DIV    0x9
 
@@ -84,6 +91,9 @@ typedef struct {
     bool     fill;
     bool     alpha;
     bool     ext_2d;
+    bool     alpha_nibble;   /* 4bpp nibble substitution instead of byte skip */
+    bool     alpha_skip;     /* nibble mode: skip bytes with both nibbles = key */
+    bool     skip_write;     /* the current byte is transparent, do not write it */
     /* MMU for physical memory access */
     mmu_t* mmu;
     /* CPU-owned request line; must remain valid for the DMA lifetime. */

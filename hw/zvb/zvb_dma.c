@@ -202,15 +202,33 @@ static void dma_advance(void* userdata)
         }
 
         case DMA_READ: {
-            dma->data = mmu_phys_read_byte(dma->mmu, dma->rd_addr);
+            uint8_t data = mmu_phys_read_byte(dma->mmu, dma->rd_addr);
+            bool skip = false;
+            if (dma->alpha) {
+                if (dma->alpha_nibble) {
+                    /* 4bpp: substitute each nibble that matches the key, no
+                     * destination read is needed since the whole byte is
+                     * written (unless both nibbles are the key and skipping
+                     * was requested). */
+                    const uint8_t key = dma->alpha_val & 0x0f;
+                    const uint8_t rep = dma->alpha_val >> 4;
+                    const uint8_t hi = (uint8_t)(data >> 4);
+                    const uint8_t lo = (uint8_t)(data & 0x0f);
+                    skip = dma->alpha_skip && hi == key && lo == key;
+                    data = (uint8_t)(((hi == key ? rep : hi) << 4) |
+                                     (lo == key ? rep : lo));
+                } else {
+                    skip = data == dma->alpha_val;
+                }
+            }
+            dma->data = data;
+            dma->skip_write = skip;
             dma->state = DMA_WRITE;
-            /* A byte equal to ALPHA_VAL is not written, and a skipped write
-             * only costs one clock. 2D rows also advance byte by byte, so the
-             * multi-byte batch is reserved for plain 1D transfers. */
-            const bool alpha_skip = dma->alpha && dma->data == dma->alpha_val;
+            /* A skipped write only costs one clock. 2D rows also advance byte
+             * by byte, so the multi-byte batch is reserved for plain 1D. */
             if (dma->alpha || dma->ext_2d) {
                 dma->batch_remaining = 1;
-                dma_schedule(dma, alpha_skip ? 1u : write_clocks);
+                dma_schedule(dma, skip ? 1u : write_clocks);
             } else {
                 dma_schedule_writes(dma, read_clocks, write_clocks);
             }
@@ -219,7 +237,7 @@ static void dma_advance(void* userdata)
 
         case DMA_WRITE:
             do {
-                if (!(dma->alpha && dma->data == dma->alpha_val)) {
+                if (!dma->skip_write) {
                     mmu_phys_write_byte(dma->mmu, dma->wr_addr, dma->data);
                 }
                 if (dma->state != DMA_WRITE) {
@@ -285,6 +303,9 @@ void zvb_dma_reset(zvb_dma_t* dma)
     dma->fill = false;
     dma->alpha = false;
     dma->ext_2d = false;
+    dma->alpha_nibble = false;
+    dma->alpha_skip = false;
+    dma->skip_write = false;
     dma->width = 0;
     dma->height = 0;
     dma->column_remaining = 0;
@@ -301,6 +322,8 @@ uint8_t zvb_dma_read(zvb_dma_t* dma, uint32_t port)
         case DMA_REG_DESC_ADDR0: return dma->desc_addr0;
         case DMA_REG_DESC_ADDR1: return dma->desc_addr1;
         case DMA_REG_DESC_ADDR2: return dma->desc_addr2;
+        case DMA_REG_ALPHA_MODE: return (uint8_t)((dma->alpha_nibble ? DMA_ALPHA_MODE_NIBBLE : 0) |
+                                                  (dma->alpha_skip ? DMA_ALPHA_MODE_SKIP : 0));
         case DMA_REG_ALPHA_VAL:  return dma->alpha_val;
         case DMA_REG_CLK_DIV:    return dma->clk.raw;
         default: return 0;
@@ -332,6 +355,10 @@ void zvb_dma_write(zvb_dma_t* dma, uint32_t port, uint8_t value)
             break;
         case DMA_REG_DESC_ADDR2:
             dma->desc_addr2 = value & DMA_ADDRESS_HIGH_MASK;
+            break;
+        case DMA_REG_ALPHA_MODE:
+            dma->alpha_nibble = (value & DMA_ALPHA_MODE_NIBBLE) != 0;
+            dma->alpha_skip = (value & DMA_ALPHA_MODE_SKIP) != 0;
             break;
         case DMA_REG_ALPHA_VAL:
             dma->alpha_val = value;
