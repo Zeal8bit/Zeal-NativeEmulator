@@ -7,6 +7,7 @@
 #include "hardware/hw_register_view.h"
 #include <cstdarg>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -560,6 +561,17 @@ void HwRegisterView::draw_glyph(int wave, int duty, int gx, int gy, int gw, int 
             fl_vertex(gx + gw, top_y); fl_vertex(gx + gw, bot);
             fl_end_line();
             break;
+        case 4: { /* sine */
+            const double two_pi = 6.28318530717958647692;
+            fl_begin_line();
+            for (int k = 0; k <= gw; k++) {
+                const int yy = top_y + (gh - 1) / 2 -
+                    (int) (std::sin(two_pi * k / (gw > 0 ? gw : 1)) * (gh - 1) / 2);
+                fl_vertex(gx + k, yy);
+            }
+            fl_end_line();
+            break;
+        }
         default: { /* noise */
             static const int pts[] = { 3, 0, 4, 1, 4, 0, 2, 4, 1, 3, 0, 4, 2 };
             fl_begin_line();
