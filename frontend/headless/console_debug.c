@@ -36,6 +36,7 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
     if (until || over) {
         if (over) target = zeal_step_over_target(machine);
         else if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &target)) {
+            console_set_error_code("unknown_symbol");
             console_error("Invalid checkpoint: %s\n", argv[1]);
             return;
         }
@@ -80,6 +81,7 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
                   pc, machine->cpu.cyc, size > 0 ? instr.instruction : "?", reason, result.elapsed_tstates, stamp);
     if ((until && strcmp(reason, "target")) || (over && !strcmp(reason, "budget")) ||
         (result.reason & ZEAL_STEP_FATAL)) {
+        console_set_error_code(strcmp(reason, "budget") == 0 ? "budget_exhausted" : "execution_stopped");
         console_error("Execution stopped at 0x%04x (%s) during %s\n", pc, reason, cmd);
     }
 }
@@ -98,6 +100,7 @@ void console_debug_bp(zeal_t* machine, int argc, char** argv)
     (void)argc;
     hwaddr addr;
     if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("[CONSOLE] Invalid address or symbol: '%s'\n", argv[1]);
         return;
     }
@@ -115,6 +118,7 @@ void console_debug_bc(zeal_t* machine, int argc, char** argv)
     (void)argc;
     hwaddr addr;
     if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("[CONSOLE] Invalid address or symbol: '%s'\n", argv[1]);
         return;
     }
@@ -168,6 +172,7 @@ void console_debug_rb(zeal_t* machine, int argc, char** argv)
 {
     hwaddr addr;
     if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("[CONSOLE] Invalid address or symbol: '%s'\n", argv[1]);
         return;
     }
@@ -201,6 +206,7 @@ void console_debug_r16(zeal_t* machine, int argc, char** argv)
     (void)argc;
     hwaddr addr;
     if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("[CONSOLE] Invalid address or symbol: '%s'\n", argv[1]);
         return;
     }
@@ -216,6 +222,7 @@ void console_debug_r32(zeal_t* machine, int argc, char** argv)
     (void)argc;
     hwaddr addr;
     if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("[CONSOLE] Invalid address or symbol: '%s'\n", argv[1]);
         return;
     }
@@ -237,6 +244,7 @@ void console_debug_wb(zeal_t* machine, int argc, char** argv)
     int index = expect ? 2 : 1;
     hwaddr addr;
     if (!debugger_resolve_logical_address(&machine->dbg, argv[index], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("Invalid address or symbol: %s\n", argv[index]);
         return;
     }
@@ -255,6 +263,7 @@ void console_debug_wb(zeal_t* machine, int argc, char** argv)
         debugger_read_memory(&machine->dbg, addr, n, actual);
         for (int i = 0; i < n; i++) {
             if (actual[i] != buf[i]) {
+                console_set_error_code("memory_mismatch");
                 console_error("Memory 0x%04x: expected 0x%02x, got 0x%02x\n",
                               (uint16_t)(addr+i), buf[i], actual[i]);
                 return;
@@ -271,6 +280,7 @@ void console_debug_disasm(zeal_t* machine, int argc, char** argv)
 {
     hwaddr addr = machine->cpu.pc;
     if (argc >= 2 && !debugger_resolve_logical_address(&machine->dbg, argv[1], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("[CONSOLE] Invalid address or symbol: '%s'\n", argv[1]);
         return;
     }
@@ -284,6 +294,7 @@ void console_debug_disasm(zeal_t* machine, int argc, char** argv)
         }
         count = (int) n;
     }
+    console_data("[");
     for (int i = 0; i < count; i++) {
         dbg_instr_t instr;
         const int size = debugger_disassemble_address(&machine->dbg, addr, &instr);
@@ -292,12 +303,20 @@ void console_debug_disasm(zeal_t* machine, int argc, char** argv)
             break;
         }
         const char* sym = debugger_get_symbol(&machine->dbg, addr);
+        console_data("%s{\"address\":%u,\"size\":%d,\"instruction\":", i ? "," : "", addr, size);
+        console_string(instr.instruction);
+        if (sym) {
+            console_data(",\"symbol\":");
+            console_string(sym);
+        }
+        console_data("}");
         if (sym != NULL) {
             console_print("[DBG] %04x: <%s>\n", (uint16_t) addr, sym);
         }
         console_print("[DBG] %04x: %s\n", (uint16_t) addr, instr.instruction);
-        addr += size;
+        addr = (uint16_t)(addr + size);
     }
+    console_data("]");
 }
 
 
@@ -310,11 +329,16 @@ void console_debug_mmu(zeal_t* machine, int argc, char** argv)
         console_error("[CONSOLE] Failed to get MMU info\n");
         return;
     }
+    console_data("[");
     for (int i = 0; i < ZEAL_DBG_MMU_PAGES; i++) {
         const dbg_mmu_entry_t* e = &mmu.entries[i];
+        console_data("%s{\"virtual\":%u,\"physical\":%u,\"device\":", i ? "," : "", e->virt_addr, e->phys_addr);
+        console_string(e->device ? e->device : "?");
+        console_data("}");
         console_print("[DBG] %04x -> %06x (%s)\n", e->virt_addr, (unsigned int) e->phys_addr,
                    e->device != NULL ? e->device : "?");
     }
+    console_data("]");
 }
 
 void console_debug_watch(zeal_t* machine, int argc, char** argv)
@@ -322,6 +346,7 @@ void console_debug_watch(zeal_t* machine, int argc, char** argv)
     (void)argc;
     hwaddr addr;
     if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &addr)) {
+        console_set_error_code("unknown_symbol");
         console_error("Invalid watch address: %s\n", argv[1]);
         return;
     }

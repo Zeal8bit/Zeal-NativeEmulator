@@ -15,6 +15,8 @@ typedef void (*console_cmd_fn)(zeal_t* machine, int argc, char** argv);
 int console_run(zeal_t* machine);
 bool console_open_protocol(void);
 void console_print(const char* format, ...);
+void console_set_error_code(const char* code);
+void console_string(const char* value);
 void console_error(const char* format, ...);
 /* Optional typed JSON value; fragments must consist only of trusted JSON. */
 void console_data(const char* format, ...);
