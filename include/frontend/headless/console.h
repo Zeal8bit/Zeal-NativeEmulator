@@ -12,31 +12,12 @@
  * always the command name. */
 typedef void (*console_cmd_fn)(zeal_t* machine, int argc, char** argv);
 
-typedef struct {
-    const char* name;
-    console_cmd_fn handler;
-} console_cmd_t;
-
-/**
- * @brief Run the interactive console, reading one command per line from stdin.
- *
- * Commands:
- *   help                  Show available commands
- *   press <key>           Press and hold a key
- *   release <key>         Release a key
- *   tap <key>             Press and release a key
- *   run <tstates>         Advance the emulation by N Z80 T-states
- *   reset                 Reset the emulator
- *   quit                  Exit the emulator
- *
- * When started with --debug, the debugger commands are also available:
- * c/continue, s/step, so/step_over, p/pause, bp, bc, bl, regs, rb, r16, r32,
- * wb, u and mmu (type `help` for the full list).
- *
- * Keyboard events are injected into the existing keyboard device, so they are
- * processed exactly like physical keys. The 'run' command is based on emulated
- * Z80 T-states, which makes test scripts deterministic and faster than real time.
- *
- * Returns when stdin reaches EOF or the 'quit' command is received.
- */
-void console_run(zeal_t* machine);
+int console_run(zeal_t* machine);
+bool console_open_protocol(void);
+void console_print(const char* format, ...);
+void console_error(const char* format, ...);
+/* Optional typed JSON value; fragments must consist only of trusted JSON. */
+void console_data(const char* format, ...);
+void console_begin(unsigned line);
+bool console_end(void);
+bool console_json(void);

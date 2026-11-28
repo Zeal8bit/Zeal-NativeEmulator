@@ -53,8 +53,11 @@ endif
 
 if build_headless
     subdir('frontend/headless')
-    executable('zeal-headless', common_sources + desktop_sources + headless_sources,
+    headless_exe = executable('zeal-headless', common_sources + desktop_sources + headless_sources,
         dependencies: zeal_dep, c_args: host_args, install: true)
+    test('headless-console', import('python').find_installation(),
+        args: [files('frontend/headless/test_console.py'), headless_exe],
+        timeout: 45)
 endif
 
 if build_sdlfltk

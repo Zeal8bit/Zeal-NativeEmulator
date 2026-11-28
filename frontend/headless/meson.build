@@ -1,5 +1,6 @@
 headless_sources = files(
     'console.c',
+    'response.c',
     'console_debug.c',
     'console_keys.c',
     'console_screenshot.c',

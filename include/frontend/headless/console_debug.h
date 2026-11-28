@@ -11,9 +11,10 @@
 
 /* Debugger command handlers, defined in console_debug.c and referenced by the
  * console dispatch table (console.c). */
-void console_debug_continue(zeal_t* machine, int argc, char** argv);
-void console_debug_step(zeal_t* machine, int argc, char** argv);
-void console_debug_step_over(zeal_t* machine, int argc, char** argv);
+void console_debug_execute(zeal_t* machine, int argc, char** argv);
+void console_debug_watch(zeal_t* machine, int argc, char** argv);
+void console_debug_trace(zeal_t* machine, int argc, char** argv);
+void console_debug_stack(zeal_t* machine, int argc, char** argv);
 void console_debug_pause(zeal_t* machine, int argc, char** argv);
 void console_debug_bp(zeal_t* machine, int argc, char** argv);
 void console_debug_bc(zeal_t* machine, int argc, char** argv);

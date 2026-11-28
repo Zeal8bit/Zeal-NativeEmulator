@@ -49,10 +49,13 @@ int frontend_init(zeal_t* machine, bool frames, bool debug)
 #if CONFIG_ENABLE_DEBUGGER
     /* Load symbols if provided. */
     if (config.arguments.map_file) {
-        debugger_load_symbols(&machine->dbg, config.arguments.map_file, true);
+        if (!debugger_load_symbols(&machine->dbg, config.arguments.map_file, true) && config.arguments.strict) return 1;
     }
     if (config.arguments.breakpoints) {
-        debugger_set_breakpoints_str(&machine->dbg, config.arguments.breakpoints);
+        if (!debugger_set_breakpoints_str(&machine->dbg, config.arguments.breakpoints) && config.arguments.strict) {
+            log_err_printf("Invalid startup breakpoint list: %s\n", config.arguments.breakpoints);
+            return 1;
+        }
     }
 #endif
     frontend_bind_input(machine);
@@ -60,6 +63,8 @@ int frontend_init(zeal_t* machine, bool frames, bool debug)
     if (!frontend_cf_init(&frontend_media, &machine->compactflash, config.arguments.cf_filename)) {
         machine->compactflash.parent.host = &frontend_host;
         mmu_register_io_device(&machine->cpu.mmu, 0x70, &machine->compactflash.parent);
+    } else if (config.arguments.cf_filename && config.arguments.strict) {
+        return 1;
     }
     err = frontend_eeprom_init(&frontend_media, &machine->eeprom, config.images.eeprom);
     if (err) {

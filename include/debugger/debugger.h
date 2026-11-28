@@ -22,7 +22,8 @@ extern "C" {
 bool debugger_set_temporary_breakpoint(dbg_t *dbg, hwaddr address);
 bool debugger_clear_breakpoint_if_temporary(dbg_t *dbg, hwaddr address);
 bool debugger_set_breakpoint(dbg_t *dbg, hwaddr address);
-void debugger_set_breakpoints_str(dbg_t *dbg, const char* list);
+bool debugger_resolve_logical_address(dbg_t* dbg, const char* token, hwaddr* address);
+bool debugger_set_breakpoints_str(dbg_t *dbg, const char* list);
 bool debugger_clear_breakpoint(dbg_t *dbg, hwaddr address);
 bool debugger_toggle_breakpoint(dbg_t *dbg, hwaddr address);
 /* True if execution stops at the address (an enabled or temporary breakpoint) */
