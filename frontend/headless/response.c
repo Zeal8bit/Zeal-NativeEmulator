@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <string.h>
 #include "frontend/headless/console.h"
 #include "utils/config.h"
 
@@ -9,6 +10,7 @@
  * for replies; even libraries and guest UART writes now go to stderr. */
 static FILE* protocol;
 static unsigned sequence, line_number;
+static const char* error_code;
 static bool failed, has_data;
 static char* message;
 static size_t used, capacity;
@@ -31,6 +33,7 @@ bool console_json(void) { return protocol != NULL; }
 void console_begin(unsigned line)
 {
     line_number = line;
+    error_code = "command_error";
     failed = has_data = false;
     used = 0;
     if (protocol) fprintf(protocol, "{\"seq\":%u,\"line\":%u,\"data\":", ++sequence, line);
@@ -44,6 +47,28 @@ void console_data(const char* format, ...)
     va_start(args, format);
     vfprintf(protocol, format, args);
     va_end(args);
+}
+
+void console_set_error_code(const char* code)
+{
+    error_code = code;
+}
+
+static void json_string(FILE* out, const char* bytes, size_t length)
+{
+    fputc('"', out);
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = bytes[i];
+        if (c == '"' || c == '\\') fputc('\\', out);
+        if (c < 32 || c >= 128) fprintf(out, "\\u%04x", c);
+        else fputc(c, out);
+    }
+    fputc('"', out);
+}
+
+void console_string(const char* value)
+{
+    if (protocol) json_string(protocol, value, strlen(value));
 }
 
 static void append(const char* format, va_list args)
@@ -91,15 +116,10 @@ bool console_end(void)
     if (protocol) {
         if (!has_data) fputs("null", protocol);
         fprintf(protocol, ",\"ok\":%s", failed ? "false" : "true");
+        if (failed) fprintf(protocol, ",\"code\":\"%s\"", error_code);
         if (used) {
-            fputs(failed ? ",\"error\":\"" : ",\"text\":\"", protocol);
-            for (size_t i = 0; i < used; i++) {
-                unsigned char c = message[i];
-                if (c == '"' || c == '\\') fputc('\\', protocol);
-                if (c < 32 || c >= 128) fprintf(protocol, "\\u%04x", c);
-                else fputc(c, protocol);
-            }
-            fputc('"', protocol);
+            fputs(failed ? ",\"error\":" : ",\"text\":", protocol);
+            json_string(protocol, message, used);
         }
         fputs("}\n", protocol);
         if (fflush(protocol) || ferror(protocol)) return false;

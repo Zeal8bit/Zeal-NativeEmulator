@@ -256,6 +256,8 @@ $ printf 'tap ENTER\nrun 10000\nquit\n' | build/zeal-headless --headless --conso
 
 Use `--isolated` to skip media discovery and disable HostFS unless explicitly mounted. Supply a ROM and disposable writable media. For reproducible guest time, pass `--rtc-start 946684800` (UTC Unix seconds, 2000–2099). The clock advances with emulated time across CPU resets.
 
+Query `info` for the JSONL protocol version, build version, CPU Hz, trace capacity, DMA, scanline and frame output settings. `mmu` returns virtual and physical page bases and devices. `u` returns addressed instructions. Branch on error codes such as unknown_symbol, budget_exhausted, execution_stopped, memory_mismatch, or the generic command_error.
+
 ### Debugger console
 
 Use `--console` (alias `--debug`) for the text debugger. Add `--strict` in CI

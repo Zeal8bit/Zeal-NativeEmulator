@@ -51,6 +51,11 @@ def check(work):
     env = dict(os.environ, ZEAL_NATIVE_ROM=str(work / "boot.img"))
     assert subprocess.run([EXE, "--isolated", "--console"], env=env, input=b"", capture_output=True).returncode
 
+    info, pages, instructions = replies("info\nmmu\nu 0 2")
+    assert info["data"]["protocol_version"] == 1 and info["data"]["cpu_hz"] == 10000000
+    assert pages["data"][0]["virtual"] == 0 and instructions["data"][1]["address"] == 2
+    assert replies("until _missing 1")[0]["code"] == "unknown_symbol"
+
     skill = SKILL.read_text(encoding="utf8")
     assert subprocess.check_output([EXE, "--skill"]) == SKILL.read_bytes()
     # Run the exact command stream and Python example agents receive.

@@ -28,6 +28,7 @@
 #include "frontend/headless/console_screenshot.h"
 #include "utils/helpers.h"
 #include "utils/log.h"
+#include "utils/version.h"
 
 static bool quit_requested;
 
@@ -61,9 +62,26 @@ typedef struct {
     const char* usage;
 } command_t;
 
+static void console_info(zeal_t* machine, int argc, char** argv)
+{
+    (void)argc; (void)argv;
+    bool scanlines = false;
+#if ZVB_SCANLINE_RENDERING
+    scanlines = machine->zvb.scanline_rendering;
+#endif
+    console_data("{\"protocol_version\":1,\"version\":\"%s\",\"cpu_hz\":%lu,\"trace_capacity\":%u,"
+                 "\"dma\":%s,\"frame_output\":%s,\"scanline_rendering\":%s}",
+                 ZEAL_NATIVE_VERSION, CPUFREQ, zeal_trace_capacity(), config.arguments.no_dma ? "false" : "true",
+                 machine->zvb.rendering_enabled ? "true" : "false", scanlines ? "true" : "false");
+    console_print("Protocol 1, emulator %s, %lu Hz, trace capacity %u, DMA %s, frame output %s, scanlines %s\n",
+                  ZEAL_NATIVE_VERSION, CPUFREQ, zeal_trace_capacity(), config.arguments.no_dma ? "off" : "on",
+                  machine->zvb.rendering_enabled ? "on" : "off", scanlines ? "on" : "off");
+}
+
 static void console_help(zeal_t* machine, int argc, char** argv);
 
 static const command_t commands[] = {
+    {"info", NULL, 0, 0, console_info, "info"},
     {"help", NULL, 0, 0, console_help, "help"},
     {"press", NULL, 1, 1, console_key, "press KEY"},
     {"release", NULL, 1, 1, console_key, "release KEY"},

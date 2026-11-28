@@ -34,6 +34,8 @@ locations when testing without persistent media.
 
 Use `--isolated` to skip media discovery and disable HostFS unless explicitly mounted. Supply a ROM and disposable writable media. For reproducible guest time, pass `--rtc-start 946684800` (UTC Unix seconds, 2000–2099). The clock advances with emulated time across CPU resets.
 
+Query `info` for the JSONL protocol version, build version, CPU Hz, trace capacity, DMA, scanline and frame output settings. `mmu` returns virtual and physical page bases and devices. `u` returns addressed instructions. Branch on error codes such as unknown_symbol, budget_exhausted, execution_stopped, memory_mismatch, or the generic command_error.
+
 ## Drive a repeatable scenario
 
 For a batch smoke run, use `zeal-headless --rom boot.img --headless 1000000`.
