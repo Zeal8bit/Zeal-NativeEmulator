@@ -23,7 +23,13 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
         return;
     }
     const char* cmd = argv[0];
-    bool until = strcmp(cmd, "until") == 0;
+    bool sample = strcmp(cmd, "sample") == 0;
+    uint64_t hits = 1;
+    if (sample && (!frontend_parse_number(argv[2], UINT32_MAX, &hits) || !hits)) {
+        console_error("Expected positive sample count\n");
+        return;
+    }
+    bool until = sample || strcmp(cmd, "until") == 0;
     bool over = strcmp(cmd, "so") == 0 || strcmp(cmd, "step_over") == 0;
     bool step = strcmp(cmd, "s") == 0 || strcmp(cmd, "step") == 0;
     uint64_t budget = 0;
@@ -48,27 +54,51 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
             }
         }
     }
-    if (step) debugger_step(&machine->dbg);
-    else debugger_continue(&machine->dbg);
-    zeal_run_result_t result = zeal_debugger_run_result(machine, budget);
-    if (owned) debugger_clear_breakpoint_if_temporary(&machine->dbg, target);
-
-    unsigned pc = machine->cpu.pc;
-    uint64_t stamp = machine->cpu.clock.now_ns / TSTATE_NS;
+    uint64_t elapsed = 0, stamp;
+    unsigned pc;
     watchpoint_hit_t hit;
-    bool watched = debugger_get_watchpoint_hit(&machine->dbg, &hit);
-    const char* reason = "budget";
-    if (result.reason & ZEAL_STEP_FATAL) reason = "fatal";
-    else if (result.reason & ZEAL_STEP_STOP) reason = "exit";
-    else if (watched) reason = "watchpoint";
-    else if (result.reason & ZEAL_STEP_DEBUG_STOP) {
-        if ((until || over) && pc == target) reason = until ? "target" : "step";
-        else if (machine->dbg.breakpoint_stopped) reason = "breakpoint";
-        else reason = step ? "step" : "debug_stop";
+    bool watched;
+    zeal_run_result_t result;
+    const char* reason;
+    if (sample) console_data("{\"samples\":[");
+    for (uint64_t n = 0; n < hits; n++) {
+        if (step) debugger_step(&machine->dbg);
+        else debugger_continue(&machine->dbg);
+        result = zeal_debugger_run_result(machine, budget - elapsed);
+        elapsed += result.elapsed_tstates;
+
+
+        pc = machine->cpu.pc;
+        stamp = machine->cpu.clock.now_ns / TSTATE_NS;
+        watched = debugger_get_watchpoint_hit(&machine->dbg, &hit);
+        reason = "budget";
+        if (result.reason & ZEAL_STEP_FATAL) reason = "fatal";
+        else if (result.reason & ZEAL_STEP_STOP) reason = "exit";
+        else if (watched) reason = "watchpoint";
+        else if (result.reason & ZEAL_STEP_DEBUG_STOP) {
+            if ((until || over) && pc == target) reason = until ? "target" : "step";
+            else if (machine->dbg.breakpoint_stopped) reason = "breakpoint";
+            else reason = step ? "step" : "debug_stop";
+        }
+        if (!sample || strcmp(reason, "target") != 0) break;
+        console_data("%s%" PRIu64, n ? "," : "", stamp);
+        console_print("[DBG] Sample %" PRIu64 " at %" PRIu64 " T-states\n", n + 1, stamp);
+        if (n + 1 == hits) break;
+        if (elapsed >= budget) {
+            reason = "budget";
+            break;
+        }
+        /* A hit consumes only the temporary checkpoint. */
+        if (owned && !debugger_set_temporary_breakpoint(&machine->dbg, target)) {
+            reason = "breakpoint_unavailable";
+            break;
+        }
     }
+    if (owned) debugger_clear_breakpoint_if_temporary(&machine->dbg, target);
+    console_data(sample ? "]," : "{");
     console_stop_reason(reason);
-    console_data("{\"reason\":\"%s\",\"pc\":%u,\"tstates\":%" PRIu64
-                 ",\"elapsed_tstates\":%" PRIu64, reason, pc, stamp, result.elapsed_tstates);
+    console_data("\"reason\":\"%s\",\"pc\":%u,\"tstates\":%" PRIu64
+                 ",\"elapsed_tstates\":%" PRIu64, reason, pc, stamp, elapsed);
     if (watched) {
         const char* access = hit.type == WATCHPOINT_WRITE ? "write" : "read";
         console_data(",\"watch\":{\"pc\":%u,\"address\":%u,\"value\":%u,\"access\":\"%s\"}",
@@ -79,7 +109,7 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
     dbg_instr_t instr;
     int size = debugger_disassemble_address(&machine->dbg, pc, &instr);
     console_print("[DBG] Paused @ 0x%04x (cyc=%lu): %s [%s, elapsed=%" PRIu64 ", tstates=%" PRIu64 "]\n",
-                  pc, machine->cpu.cyc, size > 0 ? instr.instruction : "?", reason, result.elapsed_tstates, stamp);
+                  pc, machine->cpu.cyc, size > 0 ? instr.instruction : "?", reason, elapsed, stamp);
     if ((until && strcmp(reason, "target")) || (over && !strcmp(reason, "budget")) ||
         (result.reason & ZEAL_STEP_FATAL)) {
         console_set_error_code(strcmp(reason, "budget") == 0 ? "budget_exhausted" : "execution_stopped");

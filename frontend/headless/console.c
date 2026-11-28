@@ -88,6 +88,7 @@ static const command_t commands[] = {
     {"release", NULL, 1, 1, console_key, "release KEY"},
     {"tap", NULL, 1, 1, console_tap, "tap KEY"},
     {"run", NULL, 1, 1, console_debug_execute, "run TSTATES"},
+    {"sample", NULL, 3, 3, console_debug_execute, "sample ADDR HITS MAX_TOTAL_TSTATES"},
     {"until", NULL, 2, 2, console_debug_execute, "until ADDRESS_OR_SYMBOL MAX_TSTATES"},
     {"continue", "c", 0, 0, console_debug_execute, "c, continue"},
     {"step", "s", 0, 0, console_debug_execute, "s, step"},
