@@ -36,6 +36,8 @@ Use `--isolated` to skip media discovery and disable HostFS unless explicitly mo
 
 Query `info` for the JSONL protocol version, build version, CPU Hz, trace capacity, DMA, scanline and frame output settings. `mmu` returns virtual and physical page bases and devices. `u` returns addressed instructions. Branch on error codes such as unknown_symbol, budget_exhausted, execution_stopped, memory_mismatch, or the generic command_error.
 
+Use --failure-report FILE to enable the strict console and write a JSON artifact on the first command failure. It contains the command, line, error code, last execution stop, registers, MMU, heuristic stack, up to 16 trace entries and the first mismatched byte. Collect stderr for startup failures.
+
 ## Drive a repeatable scenario
 
 For a batch smoke run, use `zeal-headless --rom boot.img --headless 1000000`.

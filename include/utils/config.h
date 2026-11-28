@@ -57,6 +57,7 @@ typedef struct {
     const char* breakpoints;
     uint8_t verbose;
     bool no_reset;
+    const char* failure_report;
     bool strict;
     bool isolated;
     uint64_t rtc_epoch;

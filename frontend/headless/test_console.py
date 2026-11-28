@@ -56,6 +56,16 @@ def check(work):
     assert pages["data"][0]["virtual"] == 0 and instructions["data"][1]["address"] == 2
     assert replies("until _missing 1")[0]["code"] == "unknown_symbol"
 
+    for fmt in ("text", "jsonl"):
+        path = work / ("failure-" + fmt + ".json")
+        run("until _update 100000\nexpect mem _state 0", "--format=" + fmt,
+            "--failure-report", str(path), success=False)
+        report = json.loads(path.read_bytes())
+        assert report["command"] == "expect mem _state 0" and report["line"] == 2
+        assert report["mismatch"] == dict(address=0xc000, expected=0, actual=42)
+        assert report["registers"]["pc"] == update and report["stop_reason"] == "target"
+        assert report["mmu"][3]["physical"] == 0x80000 and len(report["trace"]) <= 16
+
     skill = SKILL.read_text(encoding="utf8")
     assert subprocess.check_output([EXE, "--skill"]) == SKILL.read_bytes()
     # Run the exact command stream and Python example agents receive.

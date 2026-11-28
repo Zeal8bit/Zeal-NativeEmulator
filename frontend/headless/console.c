@@ -40,6 +40,7 @@ static void console_reset(zeal_t* machine, int argc, char** argv)
         return;
     }
     zeal_reset(machine);
+    console_stop_reason("reset");
     console_print("[CONSOLE] Reset\n");
 }
 
@@ -161,10 +162,13 @@ int console_run(zeal_t* machine)
         buf[n] = 0;
         char* start = buf + strspn(buf, " \t\r");
         if (!invalid && (!*start || *start == '#')) continue;
-        console_begin(line);
+        console_begin(line, start);
         if (invalid) console_error("Command contains NUL or exceeds 4095 bytes\n");
         else dispatch(machine, start);
-        if (!console_end() && config.arguments.strict) return 1;
+        if (!console_end() && config.arguments.strict) {
+            if (config.arguments.failure_report) console_failure_report(machine);
+            return 1;
+        }
     }
     return 0;
 }
