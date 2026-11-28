@@ -38,10 +38,13 @@ int frontend_run(zeal_t* machine)
 
 int main(int argc, char* argv[])
 {
+    const char* rtc_start = NULL;
     const char* format = NULL;
     bool print_skill = false;
     bool debug_console = false;
     const frontend_cli_option_t options[] = {
+        {'I', "isolated", "  -I, --isolated                     Use explicit media and HostFS paths only", .flag = &config.arguments.isolated},
+        {'R', "rtc-start", "  -R, --rtc-start UNIX_SECONDS        Start RTC at UTC epoch (2000-2099) with guest time", .argument = &rtc_start},
         {'F', "format", "  -F, --format text|jsonl            Select console response format", .argument = &format},
         {'x', "strict", "  -x, --strict                       Fail on the first script or setup error", .flag = &config.arguments.strict},
         {'S', "skill", "  -S, --skill                        Print the embedded agent SKILL.md and exit",
@@ -56,6 +59,11 @@ int main(int argc, char* argv[])
     int code = frontend_configure(argc, argv, options, sizeof(options) / sizeof(options[0]));
     if (code) {
         return code;
+    }
+    if (rtc_start && (!frontend_parse_number(rtc_start, 4102444799ULL, &config.arguments.rtc_epoch) ||
+                      config.arguments.rtc_epoch < 946684800)) {
+        log_err_printf("RTC start must be Unix seconds between 2000 and 2099 UTC\n");
+        return 1;
     }
     if (print_skill) {
 #ifdef _WIN32
