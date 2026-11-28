@@ -66,6 +66,13 @@ def check(work):
         assert report["registers"]["pc"] == update and report["stop_reason"] == "target"
         assert report["mmu"][3]["physical"] == 0x80000 and len(report["trace"]) <= 16
 
+    rows = replies("until _update 100000\nsample _update 3 42\nbp _update\nsample _update 4 30\nbl")
+    complete, partial = rows[1], rows[3]
+    stamps = complete["data"]["samples"]
+    assert complete["ok"] and [b-a for a, b in zip(stamps, stamps[1:])] == [14, 14]
+    assert partial["code"] == "budget_exhausted" and len(partial["data"]["samples"]) == 2
+    assert rows[-1]["data"] == [update]
+
     skill = SKILL.read_text(encoding="utf8")
     assert subprocess.check_output([EXE, "--skill"]) == SKILL.read_bytes()
     # Run the exact command stream and Python example agents receive.
