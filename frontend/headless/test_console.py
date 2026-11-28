@@ -45,6 +45,12 @@ def check(work):
         assert [r["seq"] for r in rows] == list(range(1, len(rows)+1))
         return rows
 
+    isolated = run("regs", "--isolated", "--console", "--rtc-start", "946684800")
+    assert "HostFS" not in isolated.stdout
+    run("", "--rtc-start", "bad", success=False)
+    env = dict(os.environ, ZEAL_NATIVE_ROM=str(work / "boot.img"))
+    assert subprocess.run([EXE, "--isolated", "--console"], env=env, input=b"", capture_output=True).returncode
+
     skill = SKILL.read_text(encoding="utf8")
     assert subprocess.check_output([EXE, "--skill"]) == SKILL.read_bytes()
     # Run the exact command stream and Python example agents receive.

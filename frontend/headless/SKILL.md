@@ -32,6 +32,8 @@ For omitted ROM, EEPROM and TF paths it also searches the corresponding
 then `roms/` under the working directory and `~/.zeal8bit/`. Isolate those
 locations when testing without persistent media.
 
+Use `--isolated` to skip media discovery and disable HostFS unless explicitly mounted. Supply a ROM and disposable writable media. For reproducible guest time, pass `--rtc-start 946684800` (UTC Unix seconds, 2000–2099). The clock advances with emulated time across CPU resets.
+
 ## Drive a repeatable scenario
 
 For a batch smoke run, use `zeal-headless --rom boot.img --headless 1000000`.

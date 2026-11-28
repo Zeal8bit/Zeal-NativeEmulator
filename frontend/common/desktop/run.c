@@ -29,7 +29,7 @@ int desktop_run(bool frames)
         goto deinit;
     }
 
-    if (frontend_hostfs_load_path(config.arguments.hostfs_path)) {
+    if (config.arguments.hostfs_path && frontend_hostfs_load_path(config.arguments.hostfs_path)) {
         goto deinit;
     }
 

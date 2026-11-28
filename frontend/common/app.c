@@ -59,7 +59,7 @@ int frontend_init(zeal_t* machine, bool frames, bool debug)
     }
 #endif
     frontend_bind_input(machine);
-    frontend_rtc_bind(&machine->rtc);
+    frontend_rtc_bind(&machine->rtc, config.arguments.rtc_epoch ? &machine->cpu.clock.now_ns : NULL);
     if (!frontend_cf_init(&frontend_media, &machine->compactflash, config.arguments.cf_filename)) {
         machine->compactflash.parent.host = &frontend_host;
         mmu_register_io_device(&machine->cpu.mmu, 0x70, &machine->compactflash.parent);
@@ -70,7 +70,7 @@ int frontend_init(zeal_t* machine, bool frames, bool debug)
     if (err) {
         return err;
     }
-    frontend_hostfs_bind(&machine->hostfs);
+    if (!config.arguments.isolated || config.arguments.hostfs_path) frontend_hostfs_bind(&machine->hostfs);
     if (options.frames) {
         v_log_printf(1, "[RENDER] Blitter: software\n");
     }

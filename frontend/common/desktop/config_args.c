@@ -23,7 +23,7 @@ config_t config ={
 
     .arguments = {
         .rom_filename = NULL,
-        .hostfs_path = ".",
+        .hostfs_path = NULL,
         .no_reset = false,
         .verbose = 0,
 #if CONFIG_PROFILE_RENDER
@@ -60,7 +60,7 @@ void config_debug(void)
     log_printf("%s \n", module);
     log_printf("%s === command line ===\n", module);
     log_printf("%s  rom_filename: %s\n", module, config.arguments.rom_filename);
-    log_printf("%s   hostfs_path: %s\n", module, config.arguments.hostfs_path);
+    log_printf("%s   hostfs_path: %s\n", module, config.arguments.hostfs_path ? config.arguments.hostfs_path : "(disabled)");
     log_printf("%s      map_file: %s\n", module, config.arguments.map_file);
     log_printf("%s       verbose: %u\n", module, config.arguments.verbose);
     log_printf("%s      no_reset: %s\n", module, config.arguments.no_reset ? "True" : "False");
@@ -133,7 +133,7 @@ static int usage(const char* progname, const frontend_cli_option_t* options, siz
 static const char* resolve_image_path(const char* configured, const char* env_name,
                                       const char* relative_path, char path[PATH_MAX])
 {
-    if (configured != NULL) {
+    if (configured != NULL || config.arguments.isolated) {
         return configured;
     }
     const char* env_path = getenv(env_name);
@@ -323,8 +323,8 @@ int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* opti
         }
     }
 
-    if (config.arguments.hostfs_path == NULL) {
-        log_printf("No HostFS path specified.\n");
+    if (!config.arguments.hostfs_path && !config.arguments.isolated) {
+        config.arguments.hostfs_path = ".";
     }
 
     if (optind < argc) {

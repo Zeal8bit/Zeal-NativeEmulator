@@ -254,6 +254,8 @@ For Codex and Claude Code skill installation prompts, see the [headless README](
 $ printf 'tap ENTER\nrun 10000\nquit\n' | build/zeal-headless --headless --console --rom game.elf
 ```
 
+Use `--isolated` to skip media discovery and disable HostFS unless explicitly mounted. Supply a ROM and disposable writable media. For reproducible guest time, pass `--rtc-start 946684800` (UTC Unix seconds, 2000–2099). The clock advances with emulated time across CPU resets.
+
 ### Debugger console
 
 Use `--console` (alias `--debug`) for the text debugger. Add `--strict` in CI

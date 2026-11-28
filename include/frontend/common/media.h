@@ -39,6 +39,6 @@ int frontend_cf_init(frontend_media_t*, compactflash_t*, const char* path);
  * @brief Load an image for the TF card; return zero on success, one on error.
  */
 int frontend_tf_load(frontend_media_t*, zvb_spi_t*, const char* path);
-void frontend_rtc_bind(ds1307_t*);
+void frontend_rtc_bind(ds1307_t*, uint64_t* elapsed_ns);
 
 void frontend_media_close(frontend_media_t*);
