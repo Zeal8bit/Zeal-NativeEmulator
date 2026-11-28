@@ -45,6 +45,7 @@ int main(int argc, char* argv[])
     const frontend_cli_option_t options[] = {
         {'I', "isolated", "  -I, --isolated                     Use explicit media and HostFS paths only", .flag = &config.arguments.isolated},
         {'R', "rtc-start", "  -R, --rtc-start UNIX_SECONDS        Start RTC at UTC epoch (2000-2099) with guest time", .argument = &rtc_start},
+        {'L', "failure-report", "  -L, --failure-report FILE          Save guest state on first command error (strict console)", .argument = &config.arguments.failure_report},
         {'F', "format", "  -F, --format text|jsonl            Select console response format", .argument = &format},
         {'x', "strict", "  -x, --strict                       Fail on the first script or setup error", .flag = &config.arguments.strict},
         {'S', "skill", "  -S, --skill                        Print the embedded agent SKILL.md and exit",
@@ -81,6 +82,10 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (format || debug_console) {
+        console = true;
+    }
+    if (config.arguments.failure_report) {
+        config.arguments.strict = true;
         console = true;
     }
     config.arguments.console_input = console;

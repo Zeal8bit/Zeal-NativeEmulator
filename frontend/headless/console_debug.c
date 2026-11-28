@@ -66,6 +66,7 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
         else if (machine->dbg.breakpoint_stopped) reason = "breakpoint";
         else reason = step ? "step" : "debug_stop";
     }
+    console_stop_reason(reason);
     console_data("{\"reason\":\"%s\",\"pc\":%u,\"tstates\":%" PRIu64
                  ",\"elapsed_tstates\":%" PRIu64, reason, pc, stamp, result.elapsed_tstates);
     if (watched) {
@@ -263,6 +264,7 @@ void console_debug_wb(zeal_t* machine, int argc, char** argv)
         debugger_read_memory(&machine->dbg, addr, n, actual);
         for (int i = 0; i < n; i++) {
             if (actual[i] != buf[i]) {
+                console_mismatch((uint16_t)(addr+i), buf[i], actual[i]);
                 console_set_error_code("memory_mismatch");
                 console_error("Memory 0x%04x: expected 0x%02x, got 0x%02x\n",
                               (uint16_t)(addr+i), buf[i], actual[i]);

@@ -20,6 +20,9 @@ void console_string(const char* value);
 void console_error(const char* format, ...);
 /* Optional typed JSON value; fragments must consist only of trusted JSON. */
 void console_data(const char* format, ...);
-void console_begin(unsigned line);
+void console_begin(unsigned line, const char* command);
+void console_stop_reason(const char* reason);
+void console_mismatch(unsigned address, unsigned expected, unsigned actual);
+void console_failure_report(zeal_t* machine);
 bool console_end(void);
 bool console_json(void);
