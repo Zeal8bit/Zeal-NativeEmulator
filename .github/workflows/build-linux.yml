@@ -23,7 +23,7 @@ jobs:
       - name: Test executables
         run: |
           ./build/zeal-native --help
-          ./build/zeal-headless --help
+          meson test -C build --print-errorlogs
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v7

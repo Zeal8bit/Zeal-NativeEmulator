@@ -134,20 +134,23 @@ void zeal_deinit(zeal_t*);
 zeal_step_result_t zeal_step(zeal_t*, bool debug);
 /* Run to a T-state budget (with instruction overshoot), or until stop when
  * budget is zero. Use zeal_step and its FRAME bit to stop at each frame. */
-zeal_run_result_t zeal_run(zeal_t*, unsigned long max_tstates);
+zeal_run_result_t zeal_run(zeal_t*, uint64_t max_tstates);
 /**
  * @brief Run the machine for a given number of Z80 T-states (console wait command).
  */
-zeal_run_result_t zeal_run_for_tstates(zeal_t*, unsigned long tstates);
+zeal_run_result_t zeal_run_for_tstates(zeal_t*, uint64_t tstates);
 /**
  * @brief Request a stop; the frontend is responsible for closing its window and resources.
  */
 void zeal_exit(zeal_t*);
 #if CONFIG_ENABLE_DEBUGGER
+uint16_t zeal_step_over_target(zeal_t* machine);
 /**
- * @brief Run while the debugger permits execution; return true on a breakpoint or step stop.
+ * @brief Execute the pending debugger operation and report its elapsed time and stop reason.
  */
-bool zeal_debugger_run(zeal_t*, unsigned long max_tstates);
+zeal_run_result_t zeal_debugger_run_result(zeal_t*, uint64_t max_tstates);
+/* Convenience predicate for callers interested only in debugger stops. */
+bool zeal_debugger_run(zeal_t*, uint64_t max_tstates);
 #endif
 
 #ifdef __cplusplus

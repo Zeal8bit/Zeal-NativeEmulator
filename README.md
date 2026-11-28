@@ -244,7 +244,7 @@ For Codex and Claude Code skill installation prompts, see the [headless README](
 | `press <key>`      | Press and hold a key                               |
 | `release <key>`    | Release a key                                      |
 | `tap <key>`        | Press and release a key                            |
-| `run <tstates>`    | Advance emulation by N Z80 T-states                |
+| `run <tstates>`    | Advance for a positive T-state budget                |
 | `reset`            | Reset the emulator                                 |
 | `quit`             | Exit the emulator                                  |
 
@@ -256,27 +256,28 @@ $ printf 'tap ENTER\nrun 10000\nquit\n' | build/zeal-headless --headless --conso
 
 ### Debugger console
 
-The headless console always provides the same debugger commands and breakpoints as the native debugger backend. Use `--console` (or its compatibility alias `--debug`) to read commands from stdin. Batch runs also honor breakpoints.
+Use `--console` (alias `--debug`) for the text debugger. Add `--strict` in CI
+to stop with a nonzero status and line number on command errors. Fatal startup
+errors also return nonzero. Clean EOF completes a script.
 
-| Command              | Description                     |
-| -------------------- | ------------------------------- |
-| `c` / `continue`     | Continue until a breakpoint     |
-| `s` / `step`         | Single step                     |
-| `so` / `step_over`   | Step over a call                |
-| `p` / `pause`        | Pause                           |
-| `bp <addr|sym>`      | Set a breakpoint                |
-| `bc <addr|sym>`      | Clear a breakpoint              |
-| `bl`                 | List breakpoints                |
-| `regs`               | Show CPU registers              |
-| `rb <addr> [count]`  | Read memory bytes               |
-| `r16` / `r32 <addr>` | Read a 16/32-bit value          |
-| `wb <addr> <v...>`   | Write memory bytes              |
-| `u <addr> [count]`   | Disassemble memory              |
-| `mmu`                | Show MMU mappings               |
+| Commands | Operation |
+| --- | --- |
+| `run N`, `until ADDR N` | Advance at instruction boundaries for a positive T-state budget. A missed `until` target is an error. |
+| `c` / `continue`, `s` / `step`, `so [N]` / `step_over [N]`, `p` / `pause` | Continue, step, advance to the next sequential instruction, or pause. |
+| `bp ADDR`, `bc ADDR`, `bl` | Set, clear, or list breakpoints. Addresses accept exact map symbols. |
+| `regs`, `mmu`, `u [ADDR [COUNT]]` | Inspect registers, active memory banks, and disassembly. |
+| `rb ADDR [COUNT]`, `r16 ADDR`, `r32 ADDR` | Read mapped bytes or a little-endian integer. |
+| `wb ADDR BYTE...`, `expect mem ADDR BYTE...` | Write or assert up to 256 bytes. |
+| `wp ADDR r\|w\|rw`, `wc ADDR` | Stop after a watched access or clear the watchpoint. |
+| `trace [on\|off\|COUNT]`, `stack` | Control tracing, inspect recent execution, or read the heuristic call stack. |
+| `screenshot FILE.ppm` | Write the current video frame. |
 
-```sh
-$ printf 'bp main\nc\nregs\nquit\n' | build/zeal-headless --console --rom game.elf
-```
+`--format=jsonl` selects the console and reserves stdout for numbered command
+replies. Logs and guest UART bytes go to stderr. In console sessions, semihost
+input sees EOF. Command lines accept up to 4095 bytes excluding the newline.
+Execution replies include final PC, stop reason, elapsed T-states, and a
+reset-surviving T-state stamp. See the [embedded skill](frontend/headless/SKILL.md)
+for executable CI and Python profiling examples.
 
 ## Supported Features
 

@@ -6,6 +6,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* A string takes a required argument, a number takes an optional argument,
  * and a flag records that the option appeared. */
@@ -15,8 +16,9 @@ typedef struct {
     const char* help;
     const char** argument;
     bool* flag;
-    unsigned long* number;
+    uint64_t* number;
     bool optional_bool; /* --flag=0 clears the flag; short form takes no value */
 } frontend_cli_option_t;
 
+bool frontend_parse_number(const char* text, uint64_t maximum, uint64_t* value);
 int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* options, size_t count);

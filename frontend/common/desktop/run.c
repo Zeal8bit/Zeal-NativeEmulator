@@ -16,7 +16,7 @@ static zeal_t machine;
 
 int desktop_run(bool frames)
 {
-    int code = 0;
+    int code = 1;
     config_resolve_images();
     config_debug();
     if (frontend_init(&machine, frames, true)) {

@@ -168,19 +168,26 @@ void config_resolve_images(void)
         "ZEAL_NATIVE_TF", "roms/tf.img", tf_path);
 }
 
-static void read_optional_number(unsigned long* number, int argc, char* argv[])
+
+bool frontend_parse_number(const char* text, uint64_t maximum, uint64_t* value)
 {
-    if (optarg) {
-        *number = strtoul(optarg, NULL, 0);
-    } else if (optind < argc) {
-        /* getopt_long only consumes attached optional arguments. */
-        char* end;
-        unsigned long value = strtoul(argv[optind], &end, 0);
-        if (end != argv[optind] && *end == '\0') {
-            *number = value;
-            optind++;
-        }
+    char* end;
+    errno = 0;
+    if (*text < '0' || *text > '9') return false;
+    *value = strtoull(text, &end, 0);
+    return !errno && !*end && *value <= maximum;
+}
+
+static bool read_optional_number(uint64_t* number, int argc, char* argv[])
+{
+    const char* value = optarg;
+    if (!value && optind < argc && argv[optind][0] != '-') value = argv[optind++];
+    if (!value) return true;
+    if (!frontend_parse_number(value, UINT64_MAX, number) || !*number) {
+        log_err_printf("Invalid T-state budget: %s\n", value);
+        return false;
     }
+    return true;
 }
 
 int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* options, size_t count)
@@ -309,7 +316,7 @@ int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* opti
                         *options[i].flag = optarg == NULL || !options[i].optional_bool || strcmp(optarg, "0") != 0;
                     }
                     if (options[i].number) {
-                        read_optional_number(options[i].number, argc, argv);
+                        if (!read_optional_number(options[i].number, argc, argv)) return 1;
                     }
                     break;
                 }
@@ -320,9 +327,9 @@ int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* opti
         log_printf("No HostFS path specified.\n");
     }
 
-    // Process non-option arguments, if needed
-    for (int i = optind; i < argc; i++) {
-        log_printf("Non-option argument: %s\n", argv[i]);
+    if (optind < argc) {
+        log_err_printf("Unexpected argument: %s\n", argv[optind]);
+        return 1;
     }
 
     return 0;

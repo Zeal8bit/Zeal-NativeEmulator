@@ -163,6 +163,13 @@ int zeal_reset(zeal_t* machine)
     return 0;
 }
 
+#if CONFIG_ENABLE_DEBUGGER
+uint16_t zeal_step_over_target(zeal_t* machine)
+{
+    return (uint16_t)(machine->cpu.pc + z80_instruction_size(&machine->cpu));
+}
+#endif
+
 zeal_step_result_t zeal_step(zeal_t* machine, bool debug)
 {
     if (machine->should_exit) {
@@ -175,8 +182,7 @@ zeal_step_result_t zeal_step(zeal_t* machine, bool debug)
         execute = machine->dbg_state != ST_PAUSED;
         /* A step-over request sets a temporary breakpoint past the call. */
         if (machine->dbg_state == ST_REQ_STEP_OVER) {
-            int size = z80_instruction_size(&machine->cpu);
-            const uint16_t target = (uint16_t)(machine->cpu.pc + size);
+            const uint16_t target = zeal_step_over_target(machine);
             const bool stop_at_target = debugger_is_breakpoint_set(&machine->dbg, target) ||
                 debugger_set_temporary_breakpoint(&machine->dbg, target);
             machine->dbg_state = stop_at_target ? ST_RUNNING : ST_REQ_STEP;
@@ -259,7 +265,7 @@ zeal_step_result_t zeal_step(zeal_t* machine, bool debug)
     return result;
 }
 
-static zeal_run_result_t zeal_run_budget(zeal_t* machine, unsigned long max_tstates, bool debug)
+static zeal_run_result_t zeal_run_budget(zeal_t* machine, uint64_t max_tstates, bool debug)
 {
     const uint64_t start = machine->cpu.clock.now_ns;
     zeal_step_result_t reason = ZEAL_STEP_NONE;
@@ -288,17 +294,22 @@ static zeal_run_result_t zeal_run_budget(zeal_t* machine, unsigned long max_tsta
 }
 
 #if CONFIG_ENABLE_DEBUGGER
-bool zeal_debugger_run(zeal_t* machine, unsigned long max_tstates)
+zeal_run_result_t zeal_debugger_run_result(zeal_t* machine, uint64_t max_tstates)
 {
     if (machine->dbg_state == ST_PAUSED) {
         machine->dbg_state = ST_RUNNING;
     }
     debugger_clear_stop_reason(&machine->dbg);
-    return (zeal_run_budget(machine, max_tstates, true).reason & ZEAL_STEP_DEBUG_STOP) != 0;
+    return zeal_run_budget(machine, max_tstates, true);
+}
+
+bool zeal_debugger_run(zeal_t* machine, uint64_t max_tstates)
+{
+    return (zeal_debugger_run_result(machine, max_tstates).reason & ZEAL_STEP_DEBUG_STOP) != 0;
 }
 #endif
 
-zeal_run_result_t zeal_run(zeal_t* machine, unsigned long max_tstates)
+zeal_run_result_t zeal_run(zeal_t* machine, uint64_t max_tstates)
 {
 #if CONFIG_ENABLE_DEBUGGER
     if (machine->dbg_enabled) {
@@ -309,7 +320,7 @@ zeal_run_result_t zeal_run(zeal_t* machine, unsigned long max_tstates)
     return zeal_run_budget(machine, max_tstates, false);
 }
 
-zeal_run_result_t zeal_run_for_tstates(zeal_t* machine, unsigned long tstates)
+zeal_run_result_t zeal_run_for_tstates(zeal_t* machine, uint64_t tstates)
 {
 #if CONFIG_ENABLE_DEBUGGER
     if (machine->dbg_enabled) {

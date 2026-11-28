@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <stdio.h>
+#include <inttypes.h>
+#include <string.h>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -19,16 +21,16 @@ static const char skill[] =
 ;
 
 static bool console;
-static unsigned long run_ticks;
+static uint64_t run_ticks;
 
 int frontend_run(zeal_t* machine)
 {
     if (console) {
-        console_run(machine);
+        return console_run(machine) || machine->compactflash.failed;
     } else {
-        zeal_run(machine, run_ticks);
-        if (run_ticks > 0 && machine->cpu.cyc >= run_ticks) {
-            log_printf("[ZEAL] Ran for %lu ticks\n", machine->cpu.cyc);
+        zeal_run_result_t result = zeal_run(machine, run_ticks);
+        if (run_ticks > 0 && result.elapsed_tstates >= run_ticks) {
+            log_printf("[ZEAL] Ran for %" PRIu64 " ticks\n", (uint64_t)result.elapsed_tstates);
         }
     }
     return machine->compactflash.failed ? 1 : 0;
@@ -36,9 +38,12 @@ int frontend_run(zeal_t* machine)
 
 int main(int argc, char* argv[])
 {
+    const char* format = NULL;
     bool print_skill = false;
     bool debug_console = false;
     const frontend_cli_option_t options[] = {
+        {'F', "format", "  -F, --format text|jsonl            Select console response format", .argument = &format},
+        {'x', "strict", "  -x, --strict                       Fail on the first script or setup error", .flag = &config.arguments.strict},
         {'S', "skill", "  -S, --skill                        Print the embedded agent SKILL.md and exit",
          .flag = &print_skill},
         {'g', "debug", "  -g, --debug                        Alias for --console",
@@ -60,10 +65,18 @@ int main(int argc, char* argv[])
 #endif
         return fputs(skill, stdout) == EOF || fflush(stdout) == EOF;
     }
-    if (debug_console) {
+    if (format && strcmp(format, "jsonl") == 0) {
+        console = true;
+        if (!console_open_protocol()) return 1;
+    } else if (format && strcmp(format, "text") != 0) {
+        log_err_printf("Unknown console format: %s\n", format);
+        return 1;
+    }
+    if (format || debug_console) {
         console = true;
     }
-    v_log_printf(2, "[CONFIG] headless_run_ticks: %lu\n", run_ticks);
+    config.arguments.console_input = console;
+    v_log_printf(2, "[CONFIG] headless_run_ticks: %" PRIu64 "\n", run_ticks);
     v_log_printf(2, "[CONFIG] console: %s\n", console ? "True" : "False");
     return desktop_run(false);
 }
