@@ -22,6 +22,7 @@ typedef struct {
 
 int zvb_crc32_init(zvb_crc32_t* crc32);
 
+void zvb_crc32_update(zvb_crc32_t* crc32, uint8_t byte);
 void zvb_crc32_reset(zvb_crc32_t* crc32);
 
 void zvb_crc32_write(zvb_crc32_t* crc32, uint16_t subaddr, uint8_t data);

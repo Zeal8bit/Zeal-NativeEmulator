@@ -40,6 +40,8 @@ Use --failure-report FILE to enable the strict console and write a JSON artifact
 
 Use `sample _update 100 20000000` to collect 100 successive timestamps with one total T-state budget. JSON data.samples retains every completed hit on interruption or budget exhaustion. Subtract adjacent stamps for update periods.
 
+Use `frame 1000000 [capture.ppm]` to enable frame output and wait for a new scanout to start and finish. The reply includes dimensions, frame sequence, and CRC32 of packed row-major RGB888 bytes, excluding PPM headers. Budget or debugger stops interrupt capture.
+
 ## Drive a repeatable scenario
 
 For a batch smoke run, use `zeal-headless --rom boot.img --headless 1000000`.

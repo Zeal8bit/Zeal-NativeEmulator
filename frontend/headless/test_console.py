@@ -73,6 +73,14 @@ def check(work):
     assert partial["code"] == "budget_exhausted" and len(partial["data"]["samples"]) == 2
     assert rows[-1]["data"] == [update]
 
+    import zlib
+    frame = replies("frame 1000000 capture.ppm")[0]["data"]
+    payload = (work / "capture.ppm").read_bytes().split(b"\n", 3)[3]
+    assert frame["reason"] == "frame" and len(payload) == frame["width"] * frame["height"] * 3
+    assert frame["crc32"] == format(zlib.crc32(payload), "08x")
+    assert replies("frame 1")[0]["code"] == "budget_exhausted"
+    assert replies("bp 2\nframe 1000000")[1]["data"]["reason"] == "breakpoint"
+
     skill = SKILL.read_text(encoding="utf8")
     assert subprocess.check_output([EXE, "--skill"]) == SKILL.read_bytes()
     # Run the exact command stream and Python example agents receive.

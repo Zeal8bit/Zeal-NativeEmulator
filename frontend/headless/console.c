@@ -111,6 +111,7 @@ static const command_t commands[] = {
     {"wc", NULL, 1, 1, console_debug_watch, "wc ADDR"},
     {"trace", NULL, 0, 1, console_debug_trace, "trace [on|off|COUNT]"},
     {"stack", NULL, 0, 0, console_debug_stack, "stack"},
+    {"frame", NULL, 1, 2, console_frame, "frame MAX_TSTATES [FILE.ppm]"},
     {"screenshot", NULL, 1, 1, console_screenshot, "screenshot FILE.ppm"},
 };
 
