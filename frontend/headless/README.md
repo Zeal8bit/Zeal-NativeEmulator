@@ -1,5 +1,11 @@
 # zeal-headless
 
+## Install the skill and MCP
+
+Ask your agent: “Install the zeal-headless skill and MCP for my user account,
+then verify the connection.” The executable advertises both setup guides in
+`zeal-headless --help`. Use a build that lists both flags.
+
 ## Install the agent skill
 
 Paste the prompt for your agent to install the skill across your projects.

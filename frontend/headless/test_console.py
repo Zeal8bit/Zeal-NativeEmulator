@@ -81,6 +81,10 @@ def check(work):
     assert replies("frame 1")[0]["code"] == "budget_exhausted"
     assert replies("bp 2\nframe 1000000")[1]["data"]["reason"] == "breakpoint"
 
+    help_text = subprocess.check_output([EXE, "--help"], stderr=subprocess.STDOUT)
+    assert b"--skill" in help_text and b"--mcp" in help_text
+    guide = SKILL.parents[2] / "tools/zeal-mcp/README.md"
+    assert subprocess.check_output([EXE, "--mcp"]) == guide.read_bytes()
     skill = SKILL.read_text(encoding="utf8")
     assert subprocess.check_output([EXE, "--skill"]) == SKILL.read_bytes()
     # Run the exact command stream and Python example agents receive.
