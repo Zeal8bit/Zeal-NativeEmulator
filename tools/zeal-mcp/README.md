@@ -106,29 +106,58 @@ zeal-headless --isolated --format=jsonl --rom boot.img --map boot.map < commands
 
 Supply all media, HostFS, and RTC options used by the original run and use a disposable working directory for replayed captures. Ordinary JSONL mode allows replay to continue after a recorded recoverable debugger error.
 
-## Run inside an existing ZDE container
+## Run MCP in a disposable ZDE container
 
-The host MCP client can attach to a running ZDE instance using its container runtime. Python, the MCP SDK, and the Linux emulator executable all live inside ZDE. No image rebuild, network listener, or host Python environment is required.
+Launch one container per MCP client connection. The container runs the MCP
+server as its main process. Each `start_session` creates a guest inside it,
+and `close_session` closes that guest. Ending the client connection closes
+the server and its remaining guests. The runtime then removes the container.
+A client can reuse the same connection for multiple guests.
 
-1. Select the running container with `podman ps` (or `docker ps`). The commands below assume its project mount at `/src` contains this checkout and is writable by the selected container user. If using a project mount containing guest code instead, install the tools from a separate mounted emulator checkout and keep the server working directory at the guest project.
-2. Build and install into the mounted directory. Run the following **inside that container** as the same user that will run the server. Use distinct build and virtual-environment directories for Linux and the host.
+Prepare the Linux executable and Python environment once in a writable project
+mount. For example, open `zde -i` from the emulator checkout, run the following
+inside it, then type `exit` to end the setup container:
 
-   ```sh
-   cd /src
-   meson setup tmp/zde-build -Dfrontend=headless
-   meson compile -C tmp/zde-build
-   python3 -m venv tmp/zde-venv
-   tmp/zde-venv/bin/python -m pip install ./tools/zeal-mcp
-   ```
+```sh
+cd /src
+python3 -m venv tmp/zde-venv
+tmp/zde-venv/bin/python -m pip install meson ninja ./tools/zeal-mcp
+PATH="/src/tmp/zde-venv/bin:$PATH" tmp/zde-venv/bin/meson setup tmp/zde-build -Dfrontend=headless
+PATH="/src/tmp/zde-venv/bin:$PATH" tmp/zde-venv/bin/meson compile -C tmp/zde-build
+```
 
-3. Configure the host MCP client's launch command as `podman` with these arguments:
+With the Linux release archive, extract it under the mount, install its wheel
+in the container venv, and point `--emulator` at the extracted Linux binary.
+Use the same container paths for setup and subsequent launches.
 
-   ```json
-   ["exec", "-i", "--workdir", "/src", "zeal8bit", "/src/tmp/zde-venv/bin/zeal-mcp", "--emulator", "/src/tmp/zde-build/zeal-headless"]
-   ```
+Configure the host client's command as `docker` (or `podman`). Replace the
+host checkout path and image reference with your project and installed ZDE
+image. Replace `1000:1000` with the numeric UID:GID that owns the mount
+(check with `id -u` and `id -g` on Linux). Starting the server directly skips
+the image entrypoint that normally creates the named `zeal8bit` account.
+With rootless Podman, use `--userns=keep-id` to preserve the host user mapping.
 
-   Substitute the running container name for `zeal8bit`. Include `--user zeal8bit` before the container name when that is the configured ZDE workspace user. Docker uses the same `exec -i` argument form. Keep stdin open and omit `-t` so stdout carries only MCP messages. A direct runtime exec attaches to an existing instance and uses the explicit binary paths regardless of entrypoint activation.
-4. Pass **container paths** to the tools, for example `rom="/src/build/boot.img"` and `artifact_dir="/src/test-results"`. The returned paths use that namespace. Files under the project mount are also available on the host. Disconnecting cleans up the server's emulator children while the ZDE instance continues running.
+```json
+["run", "--rm", "-i", "--user", "1000:1000",
+ "-v", "/absolute/checkout:/src", "-w", "/src",
+ "--entrypoint", "/src/tmp/zde-venv/bin/zeal-mcp",
+ "docker.io/zoul0813/zeal-dev-environment:latest",
+ "--emulator", "/src/tmp/zde-build/zeal-headless"]
+```
+
+Keep stdin open and omit a pseudo-terminal for MCP protocol traffic. Pass
+container paths to tools, such as `rom="/src/build/boot.img"` and
+`artifact_dir="/src/test-results"`. Put artifacts on the mount to keep them
+after disconnect.
+
+### Attach to an interactive session
+
+If you explicitly want to share a ZDE container you already opened with
+`zde -i`, use `docker exec -i --workdir /src CONTAINER
+/src/tmp/zde-venv/bin/zeal-mcp --emulator /src/tmp/zde-build/zeal-headless`
+(or `podman exec`). Identify the container with `docker ps` or `podman ps`.
+Disconnecting ends the attached MCP process and its guests. Type `exit` in the
+original interactive shell when finished to stop that container.
 
 ## Validation
 
@@ -144,5 +173,7 @@ The client test generates a disposable ROM and exercises all 11 tools through th
 ```sh
 tmp/mcp-venv/bin/python tools/zeal-mcp/tests/check_client.py \
   --fixture-parent tmp/zde-check --server-parent /src/tmp/zde-check -- \
-  podman exec -i --workdir /src zeal8bit /src/tmp/zde-venv/bin/zeal-mcp --emulator /src/tmp/zde-build/zeal-headless
+  docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src \
+    --entrypoint /src/tmp/zde-venv/bin/zeal-mcp docker.io/zoul0813/zeal-dev-environment:latest \
+    --emulator /src/tmp/zde-build/zeal-headless
 ```

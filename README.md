@@ -234,7 +234,7 @@ Pass `--no-dma` to disable DMA transfers while keeping the CPU and other ZVB fea
 
 ## Headless Console
 
-Agents can keep a guest paused across MCP tool calls using the optional [zeal-mcp server](tools/zeal-mcp/README.md), locally or inside a running ZDE container.
+Agents can keep a guest paused across MCP tool calls using the optional [zeal-mcp server](tools/zeal-mcp/README.md), locally or in a disposable ZDE container.
 
 For Codex and Claude Code skill installation prompts, see the [headless README](frontend/headless/README.md).
 
