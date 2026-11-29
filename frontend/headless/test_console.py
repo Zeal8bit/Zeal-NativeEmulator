@@ -51,6 +51,14 @@ def check(work):
     env = dict(os.environ, ZEAL_NATIVE_ROM=str(work / "boot.img"))
     assert subprocess.run([EXE, "--isolated", "--console"], env=env, input=b"", capture_output=True).returncode
 
+    # Mounting the home directory itself must log only its abbreviation.
+    home_var = "APPDATA" if os.name == "nt" else "HOME"
+    env = dict(os.environ, **{home_var: work.resolve().as_posix()})
+    mounted = subprocess.run(base + ["--console", "--hostfs", "."], input=b"quit\n",
+                             capture_output=True, env=env, check=True, timeout=5)
+    abbreviation = b"%APPDATA%" if os.name == "nt" else b"~"
+    assert b"[HostFS] " + abbreviation + b" loaded successfully" in mounted.stdout
+
     info, pages, instructions = replies("info\nmmu\nu 0 2")
     assert info["data"]["protocol_version"] == 1 and info["data"]["cpu_hz"] == 10000000
     assert pages["data"][0]["virtual"] == 0 and instructions["data"][1]["address"] == 2
