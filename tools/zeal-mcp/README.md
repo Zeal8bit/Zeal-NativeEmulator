@@ -4,12 +4,48 @@ A local stdio MCP server for debugging Zeal guests across agent tool calls. Each
 
 ## Host installation
 
-If `zeal-mcp` and a compatible `zeal-headless` are already installed, resolve
-their absolute paths and proceed to client configuration. Otherwise use the
-matching Zeal-NativeEmulator source checkout containing `tools/zeal-mcp`, or
-install its wheel in a Python virtual environment. If you only have the
-emulator executable, obtain the matching checkout or wheel from its distributor.
-Keep the virtual environment in a persistent location for a user installation.
+Each desktop release archive includes a `zeal_mcp-<version>-py3-none-any.whl`
+beside `zeal-headless` (`zeal-headless.exe` on Windows). Extract the archive
+into a persistent directory. Use the emulator from that release for registration.
+
+1. Check your MCP client's existing `zeal` registration for an absolute server path.
+   Also check PATH with `command -v zeal-mcp` on Unix or
+   `(Get-Command zeal-mcp.exe).Source` in PowerShell. An installed server can
+   be registered directly and verified as described below.
+2. To locate the bundled wheel, look beside the actual emulator executable.
+   Start with its explicit launch path, or use `command -v zeal-headless` or
+   `(Get-Command zeal-headless.exe).Source`. Follow any symlink to the extracted
+   directory. If only the executable was copied, look in the original archive
+   for the matching wheel.
+3. If you have just the release files, install the wheel into a persistent
+   virtual environment. Run the following from the extracted release directory
+   with Python 3.11 or newer. Pip obtains the Python dependencies from its
+   configured index, or you can supply a local wheelhouse for offline use.
+
+**Linux and macOS**
+
+```sh
+MCP_VENV="$HOME/.local/share/zeal-mcp/venv"
+python3 -m venv "$MCP_VENV"
+"$MCP_VENV/bin/python" -m pip install ./zeal_mcp-*-py3-none-any.whl
+"$MCP_VENV/bin/zeal-mcp" --help
+```
+
+**Windows PowerShell**
+
+```powershell
+$McpVenv = Join-Path $env:LOCALAPPDATA 'zeal-mcp/venv'
+py -3.11 -m venv $McpVenv
+$Wheel = Get-Item ./zeal_mcp-*-py3-none-any.whl
+& "$McpVenv/Scripts/python.exe" -m pip install $Wheel.FullName
+& "$McpVenv/Scripts/zeal-mcp.exe" --help
+```
+
+Use the absolute `zeal-mcp` path from the chosen environment as the MCP client
+command and the extracted emulator's absolute path as its `--emulator` argument.
+For Windows, select another installed Python 3.11+ version if needed.
+
+### Source installation
 
 From the emulator checkout (skip the Meson commands when using an installed emulator):
 
