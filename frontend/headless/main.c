@@ -20,6 +20,10 @@ static const char skill[] =
 #include "frontend/headless/skill.inc"
 ;
 
+static const char mcp_guide[] =
+#include "frontend/headless/mcp.inc"
+;
+
 static bool console;
 static uint64_t run_ticks;
 
@@ -41,6 +45,7 @@ int main(int argc, char* argv[])
     const char* rtc_start = NULL;
     const char* format = NULL;
     bool print_skill = false;
+    bool print_mcp = false;
     bool debug_console = false;
     const frontend_cli_option_t options[] = {
         {'I', "isolated", "  -I, --isolated                     Use explicit media and HostFS paths only", .flag = &config.arguments.isolated},
@@ -50,6 +55,8 @@ int main(int argc, char* argv[])
         {'x', "strict", "  -x, --strict                       Fail on the first script or setup error", .flag = &config.arguments.strict},
         {'S', "skill", "  -S, --skill                        Print the embedded agent SKILL.md and exit",
          .flag = &print_skill},
+        {'M', "mcp", "  -M, --mcp                          Print MCP installation and client setup instructions and exit",
+         .flag = &print_mcp},
         {'g', "debug", "  -g, --debug                        Alias for --console",
          .flag = &debug_console, .optional_bool = true},
         {'n', "headless", "  -n, --headless [<tstates>]         Run without a GUI, optionally for a fixed number of tstates",
@@ -66,13 +73,13 @@ int main(int argc, char* argv[])
         log_err_printf("RTC start must be Unix seconds between 2000 and 2099 UTC\n");
         return 1;
     }
-    if (print_skill) {
+    if (print_skill || print_mcp) {
 #ifdef _WIN32
         if (_setmode(_fileno(stdout), _O_BINARY) == -1) {
             return 1;
         }
 #endif
-        return fputs(skill, stdout) == EOF || fflush(stdout) == EOF;
+        return fputs(print_skill ? skill : mcp_guide, stdout) == EOF || fflush(stdout) == EOF;
     }
     if (format && strcmp(format, "jsonl") == 0) {
         console = true;
