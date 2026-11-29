@@ -25,6 +25,9 @@ jobs:
           ./build/zeal-native --help
           meson test -C build --print-errorlogs
 
+      - name: Test MCP session tools
+        uses: ./.github/actions/test-zeal-mcp
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
         with:
