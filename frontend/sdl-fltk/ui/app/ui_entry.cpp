@@ -15,6 +15,7 @@
 #include <FL/platform.H>
 #include "app/app_menus.h"
 #include "app/debugger_ui.h"
+#include "app/keymap.h"
 #include "app/main_window.h"
 #include "app/notifications.h"
 #include "app/screen_view.h"
@@ -89,6 +90,9 @@ int ui_open(void)
     start_theme();
     load_fonts();
     Fl::visible_focus(0);
+#ifdef __APPLE__
+    Fl::add_system_handler(mac_insert_event, nullptr);
+#endif
 
     MainWindow::reset_quit();
     MainWindow* window = new MainWindow();
@@ -101,6 +105,9 @@ int ui_open(void)
 
 void ui_close(void)
 {
+#ifdef __APPLE__
+    Fl::remove_system_handler(mac_insert_event);
+#endif
     stop_theme();
     notif_cancel();
     MainWindow* window = main_window();
