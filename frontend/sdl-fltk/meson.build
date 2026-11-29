@@ -58,7 +58,7 @@ sdlfltk_cpp_sources = files(
 )
 if host_machine.system() == 'darwin'
     add_languages('objcpp', native: false)
-    sdlfltk_cpp_sources += files('ui/theme/appearance_macos.mm')
+    sdlfltk_cpp_sources += files('ui/theme/appearance_macos.mm', 'ui/app/keymap_macos.mm')
     appearance_dep = dependency('appleframeworks', modules: 'AppKit')
 elif host_machine.system() == 'windows'
     sdlfltk_cpp_sources += files('ui/theme/appearance_windows.cpp')
