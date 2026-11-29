@@ -234,6 +234,8 @@ Pass `--no-dma` to disable DMA transfers while keeping the CPU and other ZVB fea
 
 ## Headless Console
 
+Agents can keep a guest paused across MCP tool calls using the optional [zeal-mcp server](tools/zeal-mcp/README.md), locally or inside a running ZDE container.
+
 For Codex and Claude Code skill installation prompts, see the [headless README](frontend/headless/README.md).
 
 `--console` reads one command per line from `stdin`, which makes it easy to drive the emulator deterministically from scripts and CI. Supported commands:

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zeal-mcp"
+version = "0.1.0"
+description = "Persistent MCP debugging sessions for the Zeal 8-bit emulator"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.12,<2", "anyio>=4,<5"]
+
+[project.scripts]
+zeal-mcp = "zeal_mcp.server:main"
+
+[tool.setuptools]
+packages = ["zeal_mcp"]
