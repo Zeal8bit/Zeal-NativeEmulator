@@ -55,7 +55,9 @@ static bool output_pixels(zvb_frame_t frame, const char* path, uint32_t* checksu
                     crc = crc32_byte(crc, rgb[channel]);
                 }
             }
-            if (f) fwrite(rgb, 1, 3, f);
+            if (f) {
+                fwrite(rgb, 1, 3, f);
+            }
         }
     }
     if (f) {
@@ -65,7 +67,9 @@ static bool output_pixels(zvb_frame_t frame, const char* path, uint32_t* checksu
             return false;
         }
     }
-    if (checksum) *checksum = ~crc;
+    if (checksum) {
+        *checksum = ~crc;
+    }
     return true;
 }
 
@@ -89,7 +93,9 @@ void console_screenshot(zeal_t* machine, int argc, char** argv)
     }
 
     const zvb_frame_t frame = zvb_frame(zvb);
-    if (!output_pixels(frame, argv[1], NULL)) return;
+    if (!output_pixels(frame, argv[1], NULL)) {
+        return;
+    }
     console_print("[CONSOLE] Screenshot %dx%d (frame %llu) written to %s\n", frame.width, frame.height,
                (unsigned long long) frame.sequence, argv[1]);
 }
@@ -118,8 +124,14 @@ void console_frame(zeal_t* machine, int argc, char** argv)
         uint64_t vblank = zvb->vblank_count;
         zeal_step_result_t step = zeal_step(machine, true);
         elapsed = (machine->cpu.clock.now_ns - start) / TSTATE_NS;
-        if (step & ZEAL_STEP_FATAL) { reason = "fatal"; break; }
-        if (step & ZEAL_STEP_STOP) { reason = "exit"; break; }
+        if (step & ZEAL_STEP_FATAL) {
+            reason = "fatal";
+            break;
+        }
+        if (step & ZEAL_STEP_STOP) {
+            reason = "exit";
+            break;
+        }
         if (step & ZEAL_STEP_DEBUG_STOP) {
             reason = machine->dbg.watch_stopped ? "watchpoint" :
                      machine->dbg.breakpoint_stopped ? "breakpoint" : "debug_stop";

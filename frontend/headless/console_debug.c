@@ -40,8 +40,9 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
     hwaddr target = 0;
     bool owned = false;
     if (until || over) {
-        if (over) target = zeal_step_over_target(machine);
-        else if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &target)) {
+        if (over) {
+            target = zeal_step_over_target(machine);
+        } else if (!debugger_resolve_logical_address(&machine->dbg, argv[1], &target)) {
             console_set_error_code("unknown_symbol");
             console_error("Invalid checkpoint: %s\n", argv[1]);
             return;
@@ -60,10 +61,15 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
     bool watched;
     zeal_run_result_t result;
     const char* reason;
-    if (sample) console_data("{\"samples\":[");
+    if (sample) {
+        console_data("{\"samples\":[");
+    }
     for (uint64_t n = 0; n < hits; n++) {
-        if (step) debugger_step(&machine->dbg);
-        else debugger_continue(&machine->dbg);
+        if (step) {
+            debugger_step(&machine->dbg);
+        } else {
+            debugger_continue(&machine->dbg);
+        }
         result = zeal_debugger_run_result(machine, budget - elapsed);
         elapsed += result.elapsed_tstates;
 
@@ -72,18 +78,29 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
         stamp = machine->cpu.clock.now_ns / TSTATE_NS;
         watched = debugger_get_watchpoint_hit(&machine->dbg, &hit);
         reason = "budget";
-        if (result.reason & ZEAL_STEP_FATAL) reason = "fatal";
-        else if (result.reason & ZEAL_STEP_STOP) reason = "exit";
-        else if (watched) reason = "watchpoint";
-        else if (result.reason & ZEAL_STEP_DEBUG_STOP) {
-            if ((until || over) && pc == target) reason = until ? "target" : "step";
-            else if (machine->dbg.breakpoint_stopped) reason = "breakpoint";
-            else reason = step ? "step" : "debug_stop";
+        if (result.reason & ZEAL_STEP_FATAL) {
+            reason = "fatal";
+        } else if (result.reason & ZEAL_STEP_STOP) {
+            reason = "exit";
+        } else if (watched) {
+            reason = "watchpoint";
+        } else if (result.reason & ZEAL_STEP_DEBUG_STOP) {
+            if ((until || over) && pc == target) {
+                reason = until ? "target" : "step";
+            } else if (machine->dbg.breakpoint_stopped) {
+                reason = "breakpoint";
+            } else {
+                reason = step ? "step" : "debug_stop";
+            }
         }
-        if (!sample || strcmp(reason, "target") != 0) break;
+        if (!sample || strcmp(reason, "target") != 0) {
+            break;
+        }
         console_data("%s%" PRIu64, n ? "," : "", stamp);
         console_print("[DBG] Sample %" PRIu64 " at %" PRIu64 " T-states\n", n + 1, stamp);
-        if (n + 1 == hits) break;
+        if (n + 1 == hits) {
+            break;
+        }
         if (elapsed >= budget) {
             reason = "budget";
             break;
@@ -94,7 +111,9 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
             break;
         }
     }
-    if (owned) debugger_clear_breakpoint_if_temporary(&machine->dbg, target);
+    if (owned) {
+        debugger_clear_breakpoint_if_temporary(&machine->dbg, target);
+    }
     console_data(sample ? "]," : "{");
     console_stop_reason(reason);
     console_data("\"reason\":\"%s\",\"pc\":%u,\"tstates\":%" PRIu64
@@ -168,7 +187,9 @@ void console_debug_bl(zeal_t* machine, int argc, char** argv)
     hwaddr bps[DBG_MAX_POINTS];
     const int count = debugger_get_breakpoints(&machine->dbg, bps, DBG_MAX_POINTS);
     console_data("[");
-    for (int i = 0; i < count; i++) console_data("%s%u", i ? "," : "", bps[i]);
+    for (int i = 0; i < count; i++) {
+        console_data("%s%u", i ? "," : "", bps[i]);
+    }
     console_data("]");
     if (count == 0) {
         console_print("[DBG] No breakpoints\n");
@@ -220,7 +241,9 @@ void console_debug_rb(zeal_t* machine, int argc, char** argv)
     uint8_t buf[256];
     debugger_read_memory(&machine->dbg, addr, count, buf);
     console_data("{\"address\":%u,\"bytes\":[", addr);
-    for (int i = 0; i < count; i++) console_data("%s%u", i ? "," : "", buf[i]);
+    for (int i = 0; i < count; i++) {
+        console_data("%s%u", i ? "," : "", buf[i]);
+    }
     console_data("]}");
     for (int i = 0; i < count; i += 16) {
         console_print("[DBG] %04x: ", (uint16_t)(addr + i));
@@ -383,20 +406,33 @@ void console_debug_watch(zeal_t* machine, int argc, char** argv)
         return;
     }
     if (!strcmp(argv[0], "wc")) {
-        if (!debugger_remove_watchpoint(&machine->dbg, addr)) console_error("No watchpoint at 0x%04x\n", addr);
+        if (!debugger_remove_watchpoint(&machine->dbg, addr)) {
+            console_error("No watchpoint at 0x%04x\n", addr);
+        }
         return;
     }
     watchpoint_t wp = {.addr = addr, .end = addr};
-    if (!strcmp(argv[2], "r")) wp.type = WATCHPOINT_READ;
-    else if (!strcmp(argv[2], "w")) wp.type = WATCHPOINT_WRITE;
-    else if (!strcmp(argv[2], "rw")) wp.type = WATCHPOINT_READ | WATCHPOINT_WRITE;
-    else { console_error("Expected watch access r, w, or rw\n"); return; }
-    if (!debugger_add_watchpoint(&machine->dbg, wp)) console_error("Cannot set watchpoint at 0x%04x\n", addr);
+    if (!strcmp(argv[2], "r")) {
+        wp.type = WATCHPOINT_READ;
+    } else if (!strcmp(argv[2], "w")) {
+        wp.type = WATCHPOINT_WRITE;
+    } else if (!strcmp(argv[2], "rw")) {
+        wp.type = WATCHPOINT_READ | WATCHPOINT_WRITE;
+    } else {
+        console_error("Expected watch access r, w, or rw\n");
+        return;
+    }
+    if (!debugger_add_watchpoint(&machine->dbg, wp)) {
+        console_error("Cannot set watchpoint at 0x%04x\n", addr);
+    }
 }
 
 void console_debug_trace(zeal_t* machine, int argc, char** argv)
 {
-    if (!zeal_trace_capacity()) { console_error("Trace recording unavailable in this build\n"); return; }
+    if (!zeal_trace_capacity()) {
+        console_error("Trace recording unavailable in this build\n");
+        return;
+    }
     if (argc == 2 && (!strcmp(argv[1], "on") || !strcmp(argv[1], "off"))) {
         zeal_trace_set_enabled(machine, !strcmp(argv[1], "on"));
         return;
@@ -421,7 +457,9 @@ void console_debug_trace(zeal_t* machine, int argc, char** argv)
             int size = zeal_debugger_disassemble_bytes(&machine->dbg, (uint16_t)(e.pc + e.skipped_prefixes),
                                                        e.bytes, &instr);
             console_data(",\"skipped_prefixes\":%u,\"bytes\":[", e.skipped_prefixes);
-            for (int i = 0; i < size && i < 4; i++) console_data("%s%u", i ? "," : "", e.bytes[i]);
+            for (int i = 0; i < size && i < 4; i++) {
+                console_data("%s%u", i ? "," : "", e.bytes[i]);
+            }
             console_data("]");
             console_print("[DBG] %04x page=%02x cyc=%" PRIu64 " %s\n",
                           e.pc, e.page, e.cycle, size > 0 ? instr.instruction : "?");
@@ -437,7 +475,10 @@ void console_debug_trace(zeal_t* machine, int argc, char** argv)
 void console_debug_stack(zeal_t* machine, int argc, char** argv)
 {
     (void)argc; (void)argv;
-    if (!zeal_trace_capacity()) { console_error("Call stack unavailable in this build\n"); return; }
+    if (!zeal_trace_capacity()) {
+        console_error("Call stack unavailable in this build\n");
+        return;
+    }
     zeal_frame_t frames[ZEAL_CALLSTACK_DEPTH];
     int n = zeal_callstack_get(machine, frames, ZEAL_CALLSTACK_DEPTH);
     bool truncated = zeal_callstack_truncated(machine);

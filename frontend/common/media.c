@@ -55,7 +55,9 @@ int frontend_eeprom_init(frontend_media_t* media, at24c512_t* eeprom, const char
             at24c512_set_persist(eeprom, eeprom_persist, file);
         } else {
             log_err_printf("[EEPROM] Could not open image %s\n", filename);
-            if (config.arguments.strict) return 1;
+            if (config.arguments.strict) {
+                return 1;
+            }
         }
     }
 

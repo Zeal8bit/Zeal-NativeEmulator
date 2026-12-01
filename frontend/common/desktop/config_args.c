@@ -173,7 +173,9 @@ bool frontend_parse_number(const char* text, uint64_t maximum, uint64_t* value)
 {
     char* end;
     errno = 0;
-    if (*text < '0' || *text > '9') return false;
+    if (*text < '0' || *text > '9') {
+        return false;
+    }
     *value = strtoull(text, &end, 0);
     return !errno && !*end && *value <= maximum;
 }
@@ -181,8 +183,12 @@ bool frontend_parse_number(const char* text, uint64_t maximum, uint64_t* value)
 static bool read_optional_number(uint64_t* number, int argc, char* argv[])
 {
     const char* value = optarg;
-    if (!value && optind < argc && argv[optind][0] != '-') value = argv[optind++];
-    if (!value) return true;
+    if (!value && optind < argc && argv[optind][0] != '-') {
+        value = argv[optind++];
+    }
+    if (!value) {
+        return true;
+    }
     if (!frontend_parse_number(value, UINT64_MAX, number) || !*number) {
         log_err_printf("Invalid T-state budget: %s\n", value);
         return false;
@@ -316,7 +322,9 @@ int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* opti
                         *options[i].flag = optarg == NULL || !options[i].optional_bool || strcmp(optarg, "0") != 0;
                     }
                     if (options[i].number) {
-                        if (!read_optional_number(options[i].number, argc, argv)) return 1;
+                        if (!read_optional_number(options[i].number, argc, argv)) {
+                            return 1;
+                        }
                     }
                     break;
                 }

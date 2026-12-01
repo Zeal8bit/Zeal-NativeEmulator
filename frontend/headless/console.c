@@ -118,7 +118,9 @@ static const command_t commands[] = {
 static void console_help(zeal_t* machine, int argc, char** argv)
 {
     (void) machine; (void) argc; (void) argv;
-    for (unsigned i = 0; i < DIM(commands); i++) console_print("  %s\n", commands[i].usage);
+    for (unsigned i = 0; i < DIM(commands); i++) {
+        console_print("  %s\n", commands[i].usage);
+    }
     console_print("Keys: A-Z, 0-9, UP, DOWN, LEFT, RIGHT, ENTER, ESC, SPACE, BACKSPACE,\n");
     console_print("TAB, SHIFT, CTRL, ALT, HOME, END, DELETE, INSERT, PAGE_UP, PAGE_DOWN,\n");
     console_print("F1-F12, keypad and punctuation keys.\n");
@@ -129,14 +131,22 @@ static void dispatch(zeal_t* machine, char* line)
     char* argv[259]; /* expect mem ADDRESS + 256 bytes */
     unsigned argc = 0;
     for (char* token = strtok(line, " \t\r"); token; token = strtok(NULL, " \t\r")) {
-        if (argc == DIM(argv)) { console_error("Too many arguments\n"); return; }
+        if (argc == DIM(argv)) {
+            console_error("Too many arguments\n");
+            return;
+        }
         argv[argc++] = token;
     }
     for (unsigned i = 0; i < DIM(commands); i++) {
         const command_t* cmd = &commands[i];
-        if (strcmp(cmd->name, argv[0]) && (!cmd->alias || strcmp(cmd->alias, argv[0]))) continue;
-        if (argc-1 < cmd->min_args || argc-1 > cmd->max_args) console_error("Usage: %s\n", cmd->usage);
-        else cmd->handler(machine, (int)argc, argv);
+        if (strcmp(cmd->name, argv[0]) && (!cmd->alias || strcmp(cmd->alias, argv[0]))) {
+            continue;
+        }
+        if (argc - 1 < cmd->min_args || argc - 1 > cmd->max_args) {
+            console_error("Usage: %s\n", cmd->usage);
+        } else {
+            cmd->handler(machine, (int) argc, argv);
+        }
         return;
     }
     console_error("Unknown command: %s\n", argv[0]);
@@ -149,26 +159,46 @@ int console_run(zeal_t* machine)
     /* A guest exit during run must not skip later assertions in a CI script.
      * Keep its final state inspectable until the strict client sends quit/EOF. */
     for (unsigned line = 1; !quit_requested && !machine->compactflash.failed; line++) {
-        if (machine->should_exit && !config.arguments.strict) break;
-        if (prompt) { fputs("debug> ", stdout); fflush(stdout); }
+        if (machine->should_exit && !config.arguments.strict) {
+            break;
+        }
+        if (prompt) {
+            fputs("debug> ", stdout);
+            fflush(stdout);
+        }
         char buf[4096];
         size_t n = 0;
         bool invalid = false;
         int c;
         while ((c = getchar()) != EOF && c != '\n') {
-            if (!c || n == sizeof(buf)-1) invalid = true;
-            else buf[n++] = (char)c;
+            if (!c || n == sizeof(buf) - 1) {
+                invalid = true;
+            } else {
+                buf[n++] = (char) c;
+            }
         }
-        if (ferror(stdin)) { perror("console stdin"); return 1; }
-        if (!n && c == EOF && !invalid) break;
+        if (ferror(stdin)) {
+            perror("console stdin");
+            return 1;
+        }
+        if (!n && c == EOF && !invalid) {
+            break;
+        }
         buf[n] = 0;
         char* start = buf + strspn(buf, " \t\r");
-        if (!invalid && (!*start || *start == '#')) continue;
+        if (!invalid && (!*start || *start == '#')) {
+            continue;
+        }
         console_begin(line, start);
-        if (invalid) console_error("Command contains NUL or exceeds 4095 bytes\n");
-        else dispatch(machine, start);
+        if (invalid) {
+            console_error("Command contains NUL or exceeds 4095 bytes\n");
+        } else {
+            dispatch(machine, start);
+        }
         if (!console_end() && config.arguments.strict) {
-            if (config.arguments.failure_report) console_failure_report(machine);
+            if (config.arguments.failure_report) {
+                console_failure_report(machine);
+            }
             return 1;
         }
     }
