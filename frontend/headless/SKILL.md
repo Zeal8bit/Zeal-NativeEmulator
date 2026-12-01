@@ -1,13 +1,20 @@
 ---
 name: zeal-headless
-description: Build, debug, profile and regression-test Zeal 8-bit apps and games using the zeal-headless emulator, its stdin debugger and emulated Z80 timing.
+description: Build, debug, profile and regression-test Zeal 8-bit apps and games using the zeal-headless emulator, its MCP tools or stdin debugger and emulated Z80 timing.
 ---
 
 # Zeal headless
 
 Run `zeal-headless --version` and `--help` to identify the build and its launch
 options. In a console session, send `help` for commands and supported key names.
-To refresh this skill from the installed executable, run `zeal-headless --skill`.
+To install or refresh this skill, save the complete output of `zeal-headless --skill`
+as `zeal-headless/SKILL.md` under your agent's skills directory (for example,
+`~/.agents/skills` for Codex or `~/.claude/skills` for Claude Code).
+
+For MCP installation and registration, run `zeal-headless --mcp`. When the
+Zeal MCP tools are available, use `start_session` with the ROM and optional
+map, reuse its session ID for typed debugger calls, and finish with
+`close_session`. Use the console workflows below for standalone scripts.
 
 ## Build and launch the target
 
