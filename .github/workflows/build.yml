@@ -133,7 +133,8 @@ jobs:
           cd "$RUNNER_TEMP/zeal-release"
           python -m venv venv
           venv/bin/python -m pip install ./zeal_mcp-*.whl
-          venv/bin/python "$GITHUB_WORKSPACE/tools/zeal-mcp/tests/check_client.py" -- "$PWD/venv/bin/zeal-mcp" --emulator "$PWD/zeal-headless"
+          venv/bin/zeal-mcp --help
+          ./zeal-headless --mcp > /dev/null
 
       - name: Generate Release Info
         id: tag

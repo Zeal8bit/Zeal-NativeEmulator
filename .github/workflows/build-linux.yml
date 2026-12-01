@@ -25,7 +25,7 @@ jobs:
           ./build/zeal-native --help
           ./build/zeal-headless --help
 
-      - name: Test MCP session tools
+      - name: Check MCP installation
         uses: ./.github/actions/test-zeal-mcp
 
       - name: Upload Artifact

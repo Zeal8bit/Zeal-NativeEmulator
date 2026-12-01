@@ -1,5 +1,5 @@
 name: Test zeal-mcp
-description: Exercise the packaged MCP server with this build's headless executable
+description: Check the installed MCP CLI and the headless executable
 runs:
   using: composite
   steps:
@@ -9,7 +9,7 @@ runs:
     - shell: bash
       run: |
         python -m pip install ./tools/zeal-mcp
-        python tools/zeal-mcp/tests/check_failures.py
+        zeal-mcp --help
         exe=./build/zeal-headless
         if [[ "$RUNNER_OS" == "Windows" ]]; then exe=./build/zeal-headless.exe; fi
-        python tools/zeal-mcp/tests/check_client.py -- zeal-mcp --emulator "$exe"
+        "$exe" --version

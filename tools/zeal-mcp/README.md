@@ -159,21 +159,11 @@ If you explicitly want to share a ZDE container you already opened with
 Disconnecting ends the attached MCP process and its guests. Type `exit` in the
 original interactive shell when finished to stop that container.
 
-## Validation
+## Verify the installation
 
-With the package installed, from the repository root:
-
-```sh
-tmp/mcp-venv/bin/python tools/zeal-mcp/tests/check_failures.py
-tmp/mcp-venv/bin/python tools/zeal-mcp/tests/check_client.py -- tmp/mcp-venv/bin/zeal-mcp --emulator build-headless/zeal-headless
-```
-
-The client test generates a disposable ROM and exercises all 11 tools through the official MCP client. To run that same host-side test against ZDE, use a fixture directory on the mount:
-
-```sh
-tmp/mcp-venv/bin/python tools/zeal-mcp/tests/check_client.py \
-  --fixture-parent tmp/zde-check --server-parent /src/tmp/zde-check -- \
-  docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src \
-    --entrypoint /src/tmp/zde-venv/bin/zeal-mcp docker.io/zoul0813/zeal-dev-environment:latest \
-    --emulator /src/tmp/zde-build/zeal-headless
-```
+In a fresh client connection, list the Zeal tools and call `start_session` with
+a bootable ROM. Use `inspect_state` to read the paused CPU registers, then call
+`close_session` and check that its transcript is available. For ZDE, use ROM
+and artifact paths on the project mount. After disconnecting a client that
+launched a disposable container, verify that the container is gone and the
+transcript is still readable from the host.

@@ -28,7 +28,7 @@ jobs:
             ldd "$exe" | awk '/=> \/ucrt64\/bin\// { print $3 }' | xargs -r -I '{}' cp '{}' build/
           done
 
-      - name: Test MCP session tools
+      - name: Check MCP installation
         uses: ./.github/actions/test-zeal-mcp
 
       - name: Upload Artifact
