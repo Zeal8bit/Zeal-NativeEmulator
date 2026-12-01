@@ -20,6 +20,9 @@ static void host_log(void* userdata, bool error, int verbosity, const char* form
 static int host_read_byte(void* userdata)
 {
     (void) userdata;
+    if (config.arguments.console_input) {
+        return -1;
+    }
     uint8_t byte;
     return read(STDIN_FILENO, &byte, 1) == 1 ? byte : -1;
 }

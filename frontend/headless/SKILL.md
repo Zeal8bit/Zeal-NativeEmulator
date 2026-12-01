@@ -32,6 +32,16 @@ For omitted ROM, EEPROM and TF paths it also searches the corresponding
 then `roms/` under the working directory and `~/.zeal8bit/`. Isolate those
 locations when testing without persistent media.
 
+Use `--isolated` to skip media discovery and disable HostFS unless explicitly mounted. Supply a ROM and disposable writable media. For reproducible guest time, pass `--rtc-start 946684800` (UTC Unix seconds, 2000–2099). The clock advances with emulated time across CPU resets.
+
+Query `info` for the JSONL protocol version, build version, CPU Hz, trace capacity, DMA, scanline and frame output settings. `mmu` returns virtual and physical page bases and devices. `u` returns addressed instructions. Branch on error codes such as unknown_symbol, budget_exhausted, execution_stopped, memory_mismatch, or the generic command_error.
+
+Use --failure-report FILE to enable the strict console and write a JSON artifact on the first command failure. It contains the command, line, error code, last execution stop, registers, MMU, heuristic stack, up to 16 trace entries and the first mismatched byte. Collect stderr for startup failures.
+
+Use `sample _update 100 20000000` to collect 100 successive timestamps with one total T-state budget. JSON data.samples retains every completed hit on interruption or budget exhaustion. Subtract adjacent stamps for update periods.
+
+Use `frame 1000000 [capture.ppm]` to enable frame output and wait for a new scanout to start and finish. The reply includes dimensions, frame sequence, and CRC32 of packed row-major RGB888 bytes, excluding PPM headers. Budget or debugger stops interrupt capture.
+
 ## Drive a repeatable scenario
 
 For a batch smoke run, use `zeal-headless --rom boot.img --headless 1000000`.
@@ -40,81 +50,74 @@ A positive budget bounds emulated T-states. For a scripted session, start
 whitespace-delimited command per line. Blank lines and whole-line comments
 starting with `#` are accepted. Commands run synchronously.
 
-For example, with a bootable ROM and its matching map, replace `_update` with an
-actual routine reached by the guest. Set a wall-clock timeout in the process
-runner. The first register dump should show the routine's entry address.
+## Assert a checkpoint in CI
+
+Use a disposable working directory, a wall-clock timeout in the runner, and
+`--strict`. Startup failure or the first failed command exits nonzero. Console
+errors identify their physical input line. EOF and `quit` complete a successful
+script. After a clean guest exit, strict sessions can still inspect final state
+and evaluate queued assertions. Without strict mode, a console error allows the next command to run.
+Substitute your own linked checkpoint, mapped address, and expected bytes.
 
 ```sh
-zeal-headless --console --rom boot.img --map boot.map <<'COMMANDS'
-bp _update
-run 1000000
-regs
-mmu
-u _update 4
-bc _update
-s
-quit
+zeal-headless --console --strict --rom boot.img --map boot.map <<'COMMANDS'
+until _update 1000000
+expect mem _state 0x2a
 COMMANDS
 ```
 
-- Set or remove a breakpoint with `bp ADDR` or `bc ADDR`, list with `bl`, or
-  pass `--brk ADDR_OR_SYMBOL[,ADDR_OR_SYMBOL...]` at launch. Use exact map
-  symbols or `0x`-prefixed console addresses. Check the resolved PC and mapping.
-- `run N` resumes for a positive T-state budget and may stop early. `c`
-  (`continue`) waits for a debugger stop without a budget. A queued `p`
-  (`pause`) cannot interrupt a command still executing. Use `s` (`step`) for
-  one instruction and `so` (`step_over`) to step over a call.
-- Inspect registers with `regs` and disassemble with `u [ADDR [COUNT]]`.
-  Inspect mapped memory with `rb ADDR [COUNT]` (1–256 bytes), or read a
-  little-endian word or double word with `r16 ADDR` or `r32 ADDR`. Use `mmu`
-  at the checkpoint to identify the active bank. For a graphics assertion,
-  inspect video memory while the relevant region is mapped.
-- `wb ADDR BYTE ...` injects test state. Use up to six bytes per line.
-  For an end-to-end input test, reach a verified ready state, `press RIGHT`,
-  `run N` long enough for the guest to poll, `release RIGHT`, then advance
-  again. `tap KEY` queues both events together. Choose keys and delays from
-  the app's input loop.
-- `reset` resets the emulator. `--no-reset` requests exit on reset.
-  End scripts with `quit` or EOF. Capture stdout, stderr and exit status.
-  Match expected PCs, memory values or guest files in order. A missing
-  checkpoint or debugger error can occur even with a successful process exit.
+`until` advances to the next visit, including when already at the target.
+It fails on budget exhaustion or an intervening stop and preserves user
+breakpoints. `run N` succeeds on normal budget exhaustion or a debugger stop.
+Budgets are positive Z80 T-states checked after each instruction, so the last
+instruction can cross the budget. `s` steps once. `so N` runs to the next
+sequential instruction with a budget. Unbounded `c` and `so` block the command
+loop. A queued pause cannot interrupt them.
 
-## Automate assertions
+Inspect state with `regs`, `mmu`, `u ADDR COUNT`, `rb ADDR COUNT`, `r16 ADDR`,
+or `r32 ADDR`. Use exact map symbols or 0x-prefixed hex addresses.
+`wb ADDR BYTE...` and `expect mem ADDR BYTE...` accept 1–256 bytes in CPU-visible
+memory. Check the MMU mapping at the checkpoint for banked data. Use `bp`, `bc`
+and `bl` to manage persistent breakpoints. To exercise the guest keyboard path,
+reach a ready state, `press RIGHT`, advance through a guest input poll, then
+`release RIGHT` and advance again. `tap` queues both events together.
 
-For a Python harness, pass the absolute emulator path and stage the ROM and
-assets in a disposable directory. Preserve the guest directory structure.
-The example expects a staged `boot.img` and `host/` and reads the CPU-visible
-reset vector before execution. Supply expected bytes from the build under test.
+## Measure guest work through JSONL
+
+`--format=jsonl` selects the console. Every nonblank, noncomment command gets
+one flushed stdout record with one-based `seq`, physical `line`, boolean `ok`,
+and `data`. Errors include `error`; text-only commands may include `text`.
+Startup diagnostics and guest UART output use stderr. Console sessions reserve
+stdin for commands; guest semihost reads get EOF. Drain stderr concurrently or
+redirect it to a file for live drivers. Check the process exit status as well.
 
 ```python
+import json
 import subprocess
 
-def check_reset_vector(executable, workdir, expected):
-    commands = "rb 0x0 3\nquit\n"
+def update_period(executable, workdir):
     result = subprocess.run(
-        [executable, "--console", "--rom", "boot.img", "--hostfs", "host"],
-        cwd=workdir, input=commands, text=True, capture_output=True, timeout=10,
+        [executable, "--format=jsonl", "--strict", "--rom", "boot.img", "--map", "boot.map"],
+        cwd=workdir, input=b"until _update 1000000\nuntil _update 1000000\n",
+        capture_output=True, timeout=10,
     )
-    dump = f"[DBG] 0000: {expected.hex(' ')}"
-    if result.returncode or dump not in result.stdout:
-        raise AssertionError((commands, result.stdout, result.stderr))
+    if result.returncode:
+        raise RuntimeError((result.stdout, result.stderr))
+    first, second = map(json.loads, result.stdout.splitlines())
+    for seq, reply in enumerate((first, second), 1):
+        assert reply["seq"] == seq and reply["ok"] and reply["data"]["reason"] == "target"
+    return second["data"]["tstates"] - first["data"]["tstates"]
 ```
 
-Apply the image-search isolation above before launching the harness. For larger
-`rb` reads, verify the address and bytes of every output row. For interactive
-drivers, drain stdout and stderr concurrently. Retain the command stream, logs
-and relevant guest output files on failure before deleting the fixture.
-Keyboard injection exercises the guest keyboard path. Controller-specific
-behavior requires a separate input source.
-
-## Measure guest work
-
-Load the matching map, set a breakpoint at a verified operation boundary and
-use `c` to reach it. The stop line includes `Paused @ 0x... (cyc=...)`. Clear
-the entry breakpoint, set one at completion, continue and subtract the two
-cycle counts. For steady-state update intervals, collect successive stops at
-a boundary reached once per update. Check each PC and reject incomplete pairs.
-Use a host timeout for every unattended continue or step-over.
+Execution replies include final `pc`, monotonic `tstates`, actual
+`elapsed_tstates`, and `reason` (budget, target, breakpoint, watchpoint, step,
+debug_stop, exit, or fatal). Compare two verified stops for a frame or routine.
+For a memory corruption investigation, set `wp _state w`, then `run 1000000`.
+If the reason is `watchpoint`, inspect `data.watch.pc` for the writer instruction,
+and `address`, `access`, and `value` for the access. The final PC is after the
+instruction. Use `trace 12` for recent entries oldest first and `stack` for the
+heuristic call stack. `wc _state` clears the watch. Use `r` or `rw` to include
+reads. `trace on` and `trace off` control recording in trace-enabled builds.
 
 Preserve the baseline binary, matching symbols and packaged assets before
 rebuilding. Record toolchain, build flags, emulator and artifact hashes, CPU

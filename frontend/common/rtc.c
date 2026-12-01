@@ -3,7 +3,11 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#ifndef _WIN32
+#define _DEFAULT_SOURCE 1
+#endif
 #include <time.h>
+#include "utils/config.h"
 #include "frontend/common/media.h"
 #define DS1307_SEC_REG  0x0
 #define DS1307_MIN_REG  0x1
@@ -24,7 +28,7 @@ static int bcd_to_bin(uint8_t bcd)
     return ((bcd >> 4) * 10) + (bcd & 0x0F);
 }
 
-static time_t ds1307_to_time(const uint8_t* ram)
+static time_t ds1307_to_time(const uint8_t* ram, bool utc)
 {
     struct tm tm_time;
 
@@ -41,16 +45,30 @@ static time_t ds1307_to_time(const uint8_t* ram)
     /* Ignore daylight saving time */
     tm_time.tm_isdst = -1;
 
+    if (utc) {
+#ifdef _WIN32
+        return _mkgmtime(&tm_time);
+#else
+        return timegm(&tm_time);
+#endif
+    }
     return mktime(&tm_time);
 }
 
 
+static time_t rtc_now(const uint64_t* elapsed_ns)
+{
+    if (elapsed_ns) {
+        return (time_t) (config.arguments.rtc_epoch + *elapsed_ns / 1000000000);
+    }
+    return time(NULL);
+}
+
 static void rtc_read_time(void* userdata, int64_t offset, uint8_t* ram)
 {
-    (void) userdata;
     /* Take into account the potential time difference programmed */
-    const time_t now = time(NULL) + offset;
-    const struct tm *tm = localtime(&now);
+    const time_t now = rtc_now(userdata) + offset;
+    const struct tm *tm = userdata ? gmtime(&now) : localtime(&now);
     ram[DS1307_SEC_REG]  = dec_to_bcd(tm->tm_sec);        // Seconds
     ram[DS1307_MIN_REG]  = dec_to_bcd(tm->tm_min);        // Minutes
     ram[DS1307_HOUR_REG] = dec_to_bcd(tm->tm_hour);       // Hours
@@ -63,13 +81,12 @@ static void rtc_read_time(void* userdata, int64_t offset, uint8_t* ram)
 
 static int64_t rtc_adjust_time(void* userdata, const uint8_t* ram)
 {
-    (void) userdata;
-    const time_t base = ds1307_to_time(ram);
-    const time_t now = time(NULL);
+    const time_t base = ds1307_to_time(ram, userdata != NULL);
+    const time_t now = rtc_now(userdata);
     return base - now;
 }
 
-void frontend_rtc_bind(ds1307_t* rtc)
+void frontend_rtc_bind(ds1307_t* rtc, uint64_t* elapsed_ns)
 {
-    ds1307_bind(rtc, rtc_read_time, rtc_adjust_time, NULL);
+    ds1307_bind(rtc, rtc_read_time, rtc_adjust_time, elapsed_ns);
 }

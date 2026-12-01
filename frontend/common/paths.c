@@ -40,8 +40,13 @@ const char* path_sanitize(const char* path) {
     const char* home = get_home_dir();
     size_t home_len = home ? strlen(home) : 0;
 
-    if (home && strncmp(path, home, home_len) == 0) {
-        snprintf(sanitized, sizeof(sanitized), HOME_SANITIZE "/%s", path + home_len + 1);
+    if (home_len && strncmp(path, home, home_len) == 0 &&
+        (path[home_len] == '\0' || path[home_len] == '/'
+#ifdef _WIN32
+         || path[home_len] == '\\'
+#endif
+        )) {
+        snprintf(sanitized, sizeof(sanitized), HOME_SANITIZE "%s", path + home_len);
     } else {
         snprintf(sanitized, sizeof(sanitized), "%s", path);
     }

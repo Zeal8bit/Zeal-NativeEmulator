@@ -16,7 +16,7 @@ static zeal_t machine;
 
 int desktop_run(bool frames)
 {
-    int code = 0;
+    int code = 1;
     config_resolve_images();
     config_debug();
     if (frontend_init(&machine, frames, true)) {
@@ -29,7 +29,7 @@ int desktop_run(bool frames)
         goto deinit;
     }
 
-    if (frontend_hostfs_load_path(config.arguments.hostfs_path)) {
+    if (config.arguments.hostfs_path && frontend_hostfs_load_path(config.arguments.hostfs_path)) {
         goto deinit;
     }
 

@@ -134,13 +134,10 @@ static int console_parse_key(const char* name)
 void console_key(zeal_t* machine, int argc, char** argv)
 {
     const bool release = (strcmp(argv[0], "release") == 0);
-    if (argc < 2) {
-        log_err_printf("[CONSOLE] Usage: %s <key>\n", argv[0]);
-        return;
-    }
+    (void)argc;
     const int key = console_parse_key(argv[1]);
     if (key < 0) {
-        log_err_printf("[CONSOLE] Unknown key: '%s'\n", argv[1]);
+        console_error("[CONSOLE] Unknown key: '%s'\n", argv[1]);
         return;
     }
     if (release) {
@@ -154,13 +151,10 @@ void console_key(zeal_t* machine, int argc, char** argv)
 /* "tap <key>": press and release the key in one command. */
 void console_tap(zeal_t* machine, int argc, char** argv)
 {
-    if (argc < 2) {
-        log_err_printf("[CONSOLE] Usage: tap <key>\n");
-        return;
-    }
+    (void)argc;
     const int key = console_parse_key(argv[1]);
     if (key < 0) {
-        log_err_printf("[CONSOLE] Unknown key: '%s'\n", argv[1]);
+        console_error("[CONSOLE] Unknown key: '%s'\n", argv[1]);
         return;
     }
     key_pressed(&machine->keyboard, (uint16_t)key);

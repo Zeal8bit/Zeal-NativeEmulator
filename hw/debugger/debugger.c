@@ -5,6 +5,7 @@
  */
 
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,21 +143,38 @@ bool debugger_set_breakpoint(dbg_t *dbg, hwaddr address)
 }
 
 
-void debugger_set_breakpoints_str(dbg_t *dbg, const char* list)
+bool debugger_resolve_logical_address(dbg_t* dbg, const char* token, hwaddr* address)
+{
+    char* end;
+    errno = 0;
+    unsigned long value = strtoul(token, &end, 0);
+    if (end != token && *end == '\0') {
+        if (errno || token[0] == '-' || value > UINT16_MAX) {
+            return false;
+        }
+        *address = (hwaddr)value;
+        return true;
+    }
+    return debugger_find_symbol(dbg, token, address) && *address <= UINT16_MAX;
+}
+
+bool debugger_set_breakpoints_str(dbg_t *dbg, const char* list)
 {
     if (list == NULL || list[0] == 0) {
-        return;
+        return false;
     }
 
     /* Copy the string to be able to modify it */
     char* copy = malloc(strlen(list) + 1);
     if (copy == NULL) {
-        return;
+        return false;
     }
     strcpy(copy, list);
 
     /* Parse in place: skip separators/empty entries, cut at the next comma.
      * strtok would work too but keeps a shared static cursor. */
+    bool ok = true;
+    bool any = false;
     char* tok = copy;
     while (*tok) {
         tok += strspn(tok, ",");
@@ -167,26 +185,19 @@ void debugger_set_breakpoints_str(dbg_t *dbg, const char* list)
         if (*next) {
             *next++ = 0;
         }
-        char *endptr = NULL;
-        /* strtoul will auto-detect the base */
-        hwaddr val = strtoul(tok, &endptr, 0);
-        if (*endptr == '\0') {
-            /* The entry is a number */
-            debugger_set_breakpoint(dbg, val);
-        } else {
-            /* The entry is not a number, interpret it as a symbol */
-            hwaddr addr = 0;
-            if (debugger_find_symbol(dbg, tok, &addr)) {
-                debugger_set_breakpoint(dbg, addr);
-            } else {
-                hw_log_info(dbg->host, "[DEBUGGER] Unknown symbol '%s', ignoring\n", tok);
-            }
+        any = true;
+        hwaddr addr;
+        if (!debugger_resolve_logical_address(dbg, tok, &addr) ||
+            (!debugger_is_breakpoint_enabled(dbg, addr) && !debugger_set_breakpoint(dbg, addr))) {
+            hw_log_info(dbg->host, "[DEBUGGER] Cannot set breakpoint '%s'\n", tok);
+            ok = false;
         }
 
         tok = next;
     }
 
     free(copy);
+    return any && ok;
 }
 
 

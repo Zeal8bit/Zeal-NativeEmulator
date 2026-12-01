@@ -10,7 +10,7 @@
  *
  * Reads one command per line from stdin and feeds keyboard events into the
  * existing keyboard device (key_pressed()/key_released()). The 'run' command
- * advances the emulation by an exact number of Z80 T-states, so test scripts
+ * advances the emulation at instruction boundaries using a T-state budget, so test scripts
  * are deterministic and can run faster than real time.
  *
  * Debugger commands (see console_debug.c) are registered in the dispatch
@@ -18,6 +18,7 @@
  */
 
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -27,201 +28,179 @@
 #include "frontend/headless/console_screenshot.h"
 #include "utils/helpers.h"
 #include "utils/log.h"
+#include "utils/version.h"
 
-#define CONSOLE_LINE_MAX 256
-#define CONSOLE_MAX_ARGS 8
-
-static void console_run_tstates(zeal_t* machine, int argc, char** argv)
-{
-    if (argc < 2) {
-        log_err_printf("[CONSOLE] Usage: run <tstates>\n");
-        return;
-    }
-    char* endptr = NULL;
-    const unsigned long tstates = strtoul(argv[1], &endptr, 0);
-    if (endptr == argv[1] || *endptr != '\0') {
-        log_err_printf("[CONSOLE] Invalid tstates value: '%s'\n", argv[1]);
-        return;
-    }
-    zeal_run_for_tstates(machine, tstates);
-}
-
+static bool quit_requested;
 
 static void console_reset(zeal_t* machine, int argc, char** argv)
 {
     (void) argc; (void) argv;
+    if (machine->should_exit) {
+        console_error("Guest execution has ended\n");
+        return;
+    }
     zeal_reset(machine);
-    log_printf("[CONSOLE] Reset\n");
+    console_stop_reason("reset");
+    console_print("[CONSOLE] Reset\n");
 }
 
 
 static void console_quit(zeal_t* machine, int argc, char** argv)
 {
     (void) argc; (void) argv;
-    log_printf("[CONSOLE] Quit\n");
+    quit_requested = true;
+    console_print("[CONSOLE] Quit\n");
     zeal_exit(machine);
 }
 
 
-static void console_print_help(zeal_t* machine)
+/* The grammar drives both command validation and interactive discovery. */
+typedef struct {
+    const char* name;
+    const char* alias;
+    unsigned min_args, max_args;
+    console_cmd_fn handler;
+    const char* usage;
+} command_t;
+
+static void console_info(zeal_t* machine, int argc, char** argv)
 {
-    (void) machine;
-    log_printf("Zeal console commands:\n");
-    log_printf("  help                  Show this help\n");
-    log_printf("  press <key>           Press and hold a key\n");
-    log_printf("  release <key>         Release a key\n");
-    log_printf("  tap <key>             Press and release a key\n");
-    log_printf("  run <tstates>         Advance the emulation by N Z80 T-states\n");
-    log_printf("  reset                 Reset the emulator\n");
-    log_printf("  quit                  Exit the emulator\n");
-    log_printf("  screenshot <file.ppm> Save the current video frame (PPM)\n");
-    log_printf("\nDebugger commands:\n");
-    log_printf("  c, continue           Continue until breakpoint\n");
-    log_printf("  s, step               Single step\n");
-    log_printf("  so, step_over         Step over a call\n");
-    log_printf("  p, pause              Pause\n");
-    log_printf("  bp <addr|sym>         Set a breakpoint\n");
-    log_printf("  bc <addr|sym>         Clear a breakpoint\n");
-    log_printf("  bl                    List breakpoints\n");
-    log_printf("  regs                  Show CPU registers\n");
-    log_printf("  rb <addr> [count]     Read memory bytes\n");
-    log_printf("  r16 <addr>            Read a 16-bit value\n");
-    log_printf("  r32 <addr>            Read a 32-bit value\n");
-    log_printf("  wb <addr> <v...>      Write memory bytes\n");
-    log_printf("  u <addr> [count]      Disassemble memory\n");
-    log_printf("  mmu                   Show MMU mappings\n");
-    log_printf("\nKeys: A-Z, 0-9, UP, DOWN, LEFT, RIGHT, ENTER, ESC, SPACE, BACKSPACE,\n");
-    log_printf("      TAB, SHIFT, CTRL, ALT, HOME, END, DELETE, INSERT, PAGE_UP,\n");
-    log_printf("      PAGE_DOWN, F1-F12, keypad and punctuation keys.\n");
+    (void)argc; (void)argv;
+    bool scanlines = false;
+#if ZVB_SCANLINE_RENDERING
+    scanlines = machine->zvb.scanline_rendering;
+#endif
+    console_data("{\"protocol_version\":1,\"version\":\"%s\",\"cpu_hz\":%lu,\"trace_capacity\":%u,"
+                 "\"dma\":%s,\"frame_output\":%s,\"scanline_rendering\":%s}",
+                 ZEAL_NATIVE_VERSION, CPUFREQ, zeal_trace_capacity(), config.arguments.no_dma ? "false" : "true",
+                 machine->zvb.rendering_enabled ? "true" : "false", scanlines ? "true" : "false");
+    console_print("Protocol 1, emulator %s, %lu Hz, trace capacity %u, DMA %s, frame output %s, scanlines %s\n",
+                  ZEAL_NATIVE_VERSION, CPUFREQ, zeal_trace_capacity(), config.arguments.no_dma ? "off" : "on",
+                  machine->zvb.rendering_enabled ? "on" : "off", scanlines ? "on" : "off");
 }
 
+static void console_help(zeal_t* machine, int argc, char** argv);
+
+static const command_t commands[] = {
+    {"info", NULL, 0, 0, console_info, "info"},
+    {"help", NULL, 0, 0, console_help, "help"},
+    {"press", NULL, 1, 1, console_key, "press KEY"},
+    {"release", NULL, 1, 1, console_key, "release KEY"},
+    {"tap", NULL, 1, 1, console_tap, "tap KEY"},
+    {"run", NULL, 1, 1, console_debug_execute, "run TSTATES"},
+    {"sample", NULL, 3, 3, console_debug_execute, "sample ADDR HITS MAX_TOTAL_TSTATES"},
+    {"until", NULL, 2, 2, console_debug_execute, "until ADDRESS_OR_SYMBOL MAX_TSTATES"},
+    {"continue", "c", 0, 0, console_debug_execute, "c, continue"},
+    {"step", "s", 0, 0, console_debug_execute, "s, step"},
+    {"step_over", "so", 0, 1, console_debug_execute, "so, step_over [MAX_TSTATES]"},
+    {"pause", "p", 0, 0, console_debug_pause, "p, pause"},
+    {"reset", NULL, 0, 0, console_reset, "reset"},
+    {"quit", NULL, 0, 0, console_quit, "quit"},
+    {"bp", NULL, 1, 1, console_debug_bp, "bp ADDR"},
+    {"bc", NULL, 1, 1, console_debug_bc, "bc ADDR"},
+    {"bl", NULL, 0, 0, console_debug_bl, "bl"},
+    {"regs", NULL, 0, 0, console_debug_regs, "regs"},
+    {"rb", NULL, 1, 2, console_debug_rb, "rb ADDR [COUNT]"},
+    {"r16", NULL, 1, 1, console_debug_r16, "r16 ADDR"},
+    {"r32", NULL, 1, 1, console_debug_r32, "r32 ADDR"},
+    {"wb", NULL, 2, 257, console_debug_wb, "wb ADDR BYTE... (1-256 bytes)"},
+    {"expect", NULL, 3, 258, console_debug_wb, "expect mem ADDR BYTE... (1-256 bytes)"},
+    {"u", NULL, 0, 2, console_debug_disasm, "u [ADDR [COUNT]]"},
+    {"mmu", NULL, 0, 0, console_debug_mmu, "mmu"},
+    {"wp", NULL, 2, 2, console_debug_watch, "wp ADDR r|w|rw"},
+    {"wc", NULL, 1, 1, console_debug_watch, "wc ADDR"},
+    {"trace", NULL, 0, 1, console_debug_trace, "trace [on|off|COUNT]"},
+    {"stack", NULL, 0, 0, console_debug_stack, "stack"},
+    {"frame", NULL, 1, 2, console_frame, "frame MAX_TSTATES [FILE.ppm]"},
+    {"screenshot", NULL, 1, 1, console_screenshot, "screenshot FILE.ppm"},
+};
 
 static void console_help(zeal_t* machine, int argc, char** argv)
 {
-    (void) argc;
-    (void) argv;
-    console_print_help(machine);
+    (void) machine; (void) argc; (void) argv;
+    for (unsigned i = 0; i < DIM(commands); i++) {
+        console_print("  %s\n", commands[i].usage);
+    }
+    console_print("Keys: A-Z, 0-9, UP, DOWN, LEFT, RIGHT, ENTER, ESC, SPACE, BACKSPACE,\n");
+    console_print("TAB, SHIFT, CTRL, ALT, HOME, END, DELETE, INSERT, PAGE_UP, PAGE_DOWN,\n");
+    console_print("F1-F12, keypad and punctuation keys.\n");
 }
 
-
-/* Command dispatch table */
-static const console_cmd_t CONSOLE_COMMANDS[] = {
-    { "help",    console_help  },
-    { "press",   console_key   },
-    { "release", console_key   },
-    { "tap",     console_tap   },
-    { "run",     console_run_tstates },
-    { "reset",   console_reset },
-    { "quit",    console_quit  },
-    { "continue", console_debug_continue },
-    { "c",        console_debug_continue },
-    { "step",     console_debug_step },
-    { "s",        console_debug_step },
-    { "step_over", console_debug_step_over },
-    { "so",       console_debug_step_over },
-    { "pause",    console_debug_pause },
-    { "p",        console_debug_pause },
-    { "bp",       console_debug_bp },
-    { "bc",       console_debug_bc },
-    { "bl",       console_debug_bl },
-    { "regs",     console_debug_regs },
-    { "rb",       console_debug_rb },
-    { "r16",      console_debug_r16 },
-    { "r32",      console_debug_r32 },
-    { "wb",       console_debug_wb },
-    { "u",        console_debug_disasm },
-    { "mmu",      console_debug_mmu },
-    { "screenshot", console_screenshot },
-};
-
-
-/* Split a line into whitespace-separated tokens; argv[0] is the command name.
- * Returns the number of tokens, at most max_args. */
-static int console_tokenize(char* line, char** argv, int max_args)
+static void dispatch(zeal_t* machine, char* line)
 {
-    int argc = 0;
-    char* p = line;
-
-    while (*p != '\0' && argc < max_args) {
-        while (*p == ' ' || *p == '\t') {
-            p++;
-        }
-        if (*p == '\0') {
-            break;
-        }
-        argv[argc++] = p;
-        while (*p != '\0' && *p != ' ' && *p != '\t') {
-            p++;
-        }
-        if (*p != '\0') {
-            *p++ = '\0';
-        }
-    }
-    return argc;
-}
-
-
-static void console_exec_line(zeal_t* machine, char* line)
-{
-    /* Strip trailing newline / carriage return */
-    char* end = line + strlen(line);
-    while (end > line && (end[-1] == '\n' || end[-1] == '\r')) {
-        end--;
-    }
-    *end = '\0';
-
-    /* Skip leading whitespace */
-    char* cmd = line;
-    while (*cmd == ' ' || *cmd == '\t') {
-        cmd++;
-    }
-
-    /* Empty line or comment */
-    if (*cmd == '\0' || *cmd == '#') {
-        return;
-    }
-
-    char* argv[CONSOLE_MAX_ARGS];
-    const int argc = console_tokenize(line, argv, CONSOLE_MAX_ARGS);
-    if (argc == 0) {
-        return;
-    }
-
-    for (unsigned int i = 0; i < DIM(CONSOLE_COMMANDS); i++) {
-        if (strcmp(argv[0], CONSOLE_COMMANDS[i].name) == 0) {
-            CONSOLE_COMMANDS[i].handler(machine, argc, argv);
+    char* argv[259]; /* expect mem ADDRESS + 256 bytes */
+    unsigned argc = 0;
+    for (char* token = strtok(line, " \t\r"); token; token = strtok(NULL, " \t\r")) {
+        if (argc == DIM(argv)) {
+            console_error("Too many arguments\n");
             return;
         }
+        argv[argc++] = token;
     }
-
-    log_err_printf("[CONSOLE] Unknown command: '%s' (type 'help' for a list)\n", argv[0]);
-}
-
-
-void console_run(zeal_t* machine)
-{
-    if (machine == NULL) {
+    for (unsigned i = 0; i < DIM(commands); i++) {
+        const command_t* cmd = &commands[i];
+        if (strcmp(cmd->name, argv[0]) && (!cmd->alias || strcmp(cmd->alias, argv[0]))) {
+            continue;
+        }
+        if (argc - 1 < cmd->min_args || argc - 1 > cmd->max_args) {
+            console_error("Usage: %s\n", cmd->usage);
+        } else {
+            cmd->handler(machine, (int) argc, argv);
+        }
         return;
     }
+    console_error("Unknown command: %s\n", argv[0]);
+}
 
-    char line[CONSOLE_LINE_MAX];
-
-    while (!machine->should_exit) {
-        log_printf("debug> ");
-        fflush(stdout);
-
-        if (fgets(line, sizeof(line), stdin) == NULL) {
-            /* End of input */
+int console_run(zeal_t* machine)
+{
+    bool prompt = !console_json() && isatty(fileno(stdin));
+    quit_requested = false;
+    /* A guest exit during run must not skip later assertions in a CI script.
+     * Keep its final state inspectable until the strict client sends quit/EOF. */
+    for (unsigned line = 1; !quit_requested && !machine->compactflash.failed; line++) {
+        if (machine->should_exit && !config.arguments.strict) {
             break;
         }
-
-        /* If the line was too long, drain the remainder so commands stay aligned */
-        if (strlen(line) > 0 && line[strlen(line) - 1] != '\n' && !feof(stdin)) {
-            int c;
-            while ((c = getchar()) != '\n' && c != EOF) {
+        if (prompt) {
+            fputs("debug> ", stdout);
+            fflush(stdout);
+        }
+        char buf[4096];
+        size_t n = 0;
+        bool invalid = false;
+        int c;
+        while ((c = getchar()) != EOF && c != '\n') {
+            if (!c || n == sizeof(buf) - 1) {
+                invalid = true;
+            } else {
+                buf[n++] = (char) c;
             }
         }
-
-        console_exec_line(machine, line);
+        if (ferror(stdin)) {
+            perror("console stdin");
+            return 1;
+        }
+        if (!n && c == EOF && !invalid) {
+            break;
+        }
+        buf[n] = 0;
+        char* start = buf + strspn(buf, " \t\r");
+        if (!invalid && (!*start || *start == '#')) {
+            continue;
+        }
+        console_begin(line, start);
+        if (invalid) {
+            console_error("Command contains NUL or exceeds 4095 bytes\n");
+        } else {
+            dispatch(machine, start);
+        }
+        if (!console_end() && config.arguments.strict) {
+            if (config.arguments.failure_report) {
+                console_failure_report(machine);
+            }
+            return 1;
+        }
     }
+    return 0;
 }

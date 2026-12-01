@@ -57,6 +57,11 @@ typedef struct {
     const char* breakpoints;
     uint8_t verbose;
     bool no_reset;
+    const char* failure_report;
+    bool strict;
+    bool isolated;
+    uint64_t rtc_epoch;
+    bool console_input;
     bool no_dma;
 #if ZVB_SCANLINE_RENDERING
     bool no_scanline_rendering;
