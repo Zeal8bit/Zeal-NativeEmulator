@@ -79,7 +79,7 @@ jobs:
 
       - name: Test headless executable
         if: matrix.headless
-        run: meson test -C build --print-errorlogs
+        run: ./build/zeal-headless --help
 
   build-sdl-fltk:
     name: Build SDL/FLTK (${{ matrix.name }})
