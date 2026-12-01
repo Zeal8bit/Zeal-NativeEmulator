@@ -8,12 +8,21 @@
 #include "frontend/common/cli.h"
 #include "debugger/debugger.h"
 #include "utils/helpers.h"
-#include "hw/zvb/zvb_crc32.h"
 #include "frontend/headless/console.h"
 
 #include "frontend/headless/console_screenshot.h"
 #include "hw/zvb/zvb.h"
 #include "utils/log.h"
+
+static uint32_t crc32_byte(uint32_t crc, uint8_t byte)
+{
+    crc ^= byte;
+    for (unsigned bit = 0; bit < 8; bit++) {
+        /* Reflected IEEE CRC-32 polynomial, least significant bit first. */
+        crc = (crc >> 1) ^ ((crc & 1) ? UINT32_C(0xedb88320) : 0);
+    }
+    return crc;
+}
 
 static bool output_pixels(zvb_frame_t frame, const char* path, uint32_t* checksum)
 {
@@ -30,8 +39,7 @@ static bool output_pixels(zvb_frame_t frame, const char* path, uint32_t* checksu
         }
         fprintf(f, "P6\n%d %d\n255\n", frame.width, frame.height);
     }
-    zvb_crc32_t crc;
-    zvb_crc32_reset(&crc);
+    uint32_t crc = UINT32_MAX;
     for (int y = 0; y < frame.height; y++) {
         const uint16_t* row = (const uint16_t*) ((const uint8_t*) frame.pixels + y * frame.stride_bytes);
         for (int x = 0; x < frame.width; x++) {
@@ -43,9 +51,13 @@ static bool output_pixels(zvb_frame_t frame, const char* path, uint32_t* checksu
                 (uint8_t) ((b5 << 3) | (b5 >> 2)),
             };
             if (checksum) {
-                for (unsigned channel = 0; channel < 3; channel++) zvb_crc32_update(&crc, rgb[channel]);
+                for (unsigned channel = 0; channel < 3; channel++) {
+                    crc = crc32_byte(crc, rgb[channel]);
+                }
             }
-            if (f) fwrite(rgb, 1, 3, f);
+            if (f) {
+                fwrite(rgb, 1, 3, f);
+            }
         }
     }
     if (f) {
@@ -55,7 +67,9 @@ static bool output_pixels(zvb_frame_t frame, const char* path, uint32_t* checksu
             return false;
         }
     }
-    if (checksum) *checksum = ~crc.sum;
+    if (checksum) {
+        *checksum = ~crc;
+    }
     return true;
 }
 
@@ -79,7 +93,9 @@ void console_screenshot(zeal_t* machine, int argc, char** argv)
     }
 
     const zvb_frame_t frame = zvb_frame(zvb);
-    if (!output_pixels(frame, argv[1], NULL)) return;
+    if (!output_pixels(frame, argv[1], NULL)) {
+        return;
+    }
     console_print("[CONSOLE] Screenshot %dx%d (frame %llu) written to %s\n", frame.width, frame.height,
                (unsigned long long) frame.sequence, argv[1]);
 }
@@ -108,8 +124,14 @@ void console_frame(zeal_t* machine, int argc, char** argv)
         uint64_t vblank = zvb->vblank_count;
         zeal_step_result_t step = zeal_step(machine, true);
         elapsed = (machine->cpu.clock.now_ns - start) / TSTATE_NS;
-        if (step & ZEAL_STEP_FATAL) { reason = "fatal"; break; }
-        if (step & ZEAL_STEP_STOP) { reason = "exit"; break; }
+        if (step & ZEAL_STEP_FATAL) {
+            reason = "fatal";
+            break;
+        }
+        if (step & ZEAL_STEP_STOP) {
+            reason = "exit";
+            break;
+        }
         if (step & ZEAL_STEP_DEBUG_STOP) {
             reason = machine->dbg.watch_stopped ? "watchpoint" :
                      machine->dbg.breakpoint_stopped ? "breakpoint" : "debug_stop";

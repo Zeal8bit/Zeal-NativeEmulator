@@ -83,7 +83,9 @@ int main(int argc, char* argv[])
     }
     if (format && strcmp(format, "jsonl") == 0) {
         console = true;
-        if (!console_open_protocol()) return 1;
+        if (!console_open_protocol()) {
+            return 1;
+        }
     } else if (format && strcmp(format, "text") != 0) {
         log_err_printf("Unknown console format: %s\n", format);
         return 1;

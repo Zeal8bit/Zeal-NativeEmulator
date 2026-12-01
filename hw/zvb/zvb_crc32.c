@@ -57,7 +57,7 @@ const uint32_t poly_table[] = {
 #define CRC32_REG_SUM_BYTE2              (6)
 #define CRC32_REG_SUM_HIGH               (7)
 
-void zvb_crc32_update(zvb_crc32_t* crc32, uint8_t byte) {
+static void update(zvb_crc32_t* crc32, uint8_t byte) {
     crc32->sum = poly_table[(byte ^ crc32->sum) & 0xFF] ^ (crc32->sum >> 8);
 }
 
@@ -85,7 +85,7 @@ void zvb_crc32_write(zvb_crc32_t* crc32, uint16_t subaddr, uint8_t data)
             break;
 
         case 1:
-            zvb_crc32_update(crc32, data);
+            update(crc32, data);
             break;
 
         case CRC32_REG_SUM_LOW:
