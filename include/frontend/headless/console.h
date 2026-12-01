@@ -12,6 +12,15 @@
  * always the command name. */
 typedef void (*console_cmd_fn)(zeal_t* machine, int argc, char** argv);
 
+/**
+ * Read one console command per line from stdin. Use help to list keyboard,
+ * execution, and debugger commands. Keyboard events reach the emulated device
+ * like physical key presses. Run budgets count emulated Z80 T-states.
+ *
+ * EOF or quit ends the session. In strict mode a failed command stops the
+ * script immediately. Returns 1 on input error or strict command failure,
+ * and 0 on normal completion.
+ */
 int console_run(zeal_t* machine);
 bool console_open_protocol(void);
 void console_print(const char* format, ...);
