@@ -48,14 +48,14 @@ int frontend_init(zeal_t* machine, bool frames, bool debug)
     machine->reset_hook = frontend_reset;
 #if CONFIG_ENABLE_DEBUGGER
     /* Load symbols if provided. */
-    if (config.arguments.map_file) {
-        if (!debugger_load_symbols(&machine->dbg, config.arguments.map_file, true) && config.arguments.strict) return 1;
+    if (config.arguments.map_file &&
+        !debugger_load_symbols(&machine->dbg, config.arguments.map_file, true) && config.arguments.strict) {
+        return 1;
     }
-    if (config.arguments.breakpoints) {
-        if (!debugger_set_breakpoints_str(&machine->dbg, config.arguments.breakpoints) && config.arguments.strict) {
-            log_err_printf("Invalid startup breakpoint list: %s\n", config.arguments.breakpoints);
-            return 1;
-        }
+    if (config.arguments.breakpoints &&
+        !debugger_set_breakpoints_str(&machine->dbg, config.arguments.breakpoints) && config.arguments.strict) {
+        log_err_printf("Invalid startup breakpoint list: %s\n", config.arguments.breakpoints);
+        return 1;
     }
 #endif
     frontend_bind_input(machine);
@@ -70,7 +70,9 @@ int frontend_init(zeal_t* machine, bool frames, bool debug)
     if (err) {
         return err;
     }
-    if (!config.arguments.isolated || config.arguments.hostfs_path) frontend_hostfs_bind(&machine->hostfs);
+    if (!config.arguments.isolated || config.arguments.hostfs_path) {
+        frontend_hostfs_bind(&machine->hostfs);
+    }
     if (options.frames) {
         v_log_printf(1, "[RENDER] Blitter: software\n");
     }

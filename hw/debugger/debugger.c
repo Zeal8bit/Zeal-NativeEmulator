@@ -149,7 +149,9 @@ bool debugger_resolve_logical_address(dbg_t* dbg, const char* token, hwaddr* add
     errno = 0;
     unsigned long value = strtoul(token, &end, 0);
     if (end != token && *end == '\0') {
-        if (errno || token[0] == '-' || value > UINT16_MAX) return false;
+        if (errno || token[0] == '-' || value > UINT16_MAX) {
+            return false;
+        }
         *address = (hwaddr)value;
         return true;
     }

@@ -58,7 +58,9 @@ static time_t ds1307_to_time(const uint8_t* ram, bool utc)
 
 static time_t rtc_now(const uint64_t* elapsed_ns)
 {
-    if (elapsed_ns) return (time_t)(config.arguments.rtc_epoch + *elapsed_ns / 1000000000);
+    if (elapsed_ns) {
+        return (time_t) (config.arguments.rtc_epoch + *elapsed_ns / 1000000000);
+    }
     return time(NULL);
 }
 
