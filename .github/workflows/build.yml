@@ -100,20 +100,41 @@ jobs:
           name: zeal-native-wasm
           path: ./artifacts/wasm
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build MCP wheel for desktop releases
+        run: |
+          python -m pip wheel --no-deps --wheel-dir wheelhouse ./tools/zeal-mcp
+          for platform in linux macos-arm macos-intel windows; do
+            cp wheelhouse/zeal_mcp-*-py3-none-any.whl "artifacts/$platform/"
+          done
+
       - name: Create Release Archives
         run: |
           chmod +x artifacts/{linux,macos-arm,macos-intel}/{zeal-native,zeal-headless}
           cd artifacts/linux
-          tar -czf ../../zeal-native-linux-x64.tar.gz zeal-native zeal-headless assets
+          tar -czf ../../zeal-native-linux-x64.tar.gz zeal-native zeal-headless zeal_mcp-*.whl assets
           cd ../macos-arm
-          tar -czf ../../zeal-native-macos-arm.tar.gz zeal-native zeal-headless assets
+          tar -czf ../../zeal-native-macos-arm.tar.gz zeal-native zeal-headless zeal_mcp-*.whl assets
           cd ../macos-intel
-          tar -czf ../../zeal-native-macos-intel.tar.gz zeal-native zeal-headless assets
+          tar -czf ../../zeal-native-macos-intel.tar.gz zeal-native zeal-headless zeal_mcp-*.whl assets
           cd ../windows
-          zip -r ../../zeal-native-windows-x64.zip zeal-native.exe zeal-headless.exe *.dll assets
+          zip -r ../../zeal-native-windows-x64.zip zeal-native.exe zeal-headless.exe zeal_mcp-*.whl *.dll assets
           cd ../wasm
           zip -r ../../zeal-native-wasm.zip .
           cd ../..
+
+      - name: Verify MCP installation from the Linux release archive
+        run: |
+          mkdir "$RUNNER_TEMP/zeal-release"
+          tar -xzf zeal-native-linux-x64.tar.gz -C "$RUNNER_TEMP/zeal-release"
+          cd "$RUNNER_TEMP/zeal-release"
+          python -m venv venv
+          venv/bin/python -m pip install ./zeal_mcp-*.whl
+          venv/bin/zeal-mcp --help
+          ./zeal-headless --mcp > /dev/null
 
       - name: Generate Release Info
         id: tag
