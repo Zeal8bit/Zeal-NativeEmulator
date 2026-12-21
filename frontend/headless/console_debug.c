@@ -303,6 +303,10 @@ void console_debug_wb(zeal_t* machine, int argc, char** argv)
         return;
     }
     uint8_t buf[256];
+    if (argc - index - 1 > (int) sizeof(buf)) {
+        console_error("Too many bytes (maximum 256)\n");
+        return;
+    }
     int n = 0;
     for (int i = index + 1; i < argc; i++) {
         uint64_t value;
@@ -313,7 +317,7 @@ void console_debug_wb(zeal_t* machine, int argc, char** argv)
         buf[n++] = (uint8_t)value;
     }
     if (expect) {
-        uint8_t actual[256];
+        uint8_t actual[sizeof(buf)];
         debugger_read_memory(&machine->dbg, addr, n, actual);
         for (int i = 0; i < n; i++) {
             if (actual[i] != buf[i]) {
@@ -445,9 +449,12 @@ void console_debug_trace(zeal_t* machine, int argc, char** argv)
     unsigned available = zeal_trace_count(machine);
     unsigned n = count < available ? (unsigned)count : available;
     console_data("[");
-    for (unsigned age = n; age; age--) {
+    /* Age 0 is the newest entry. Emit the last n entries oldest first. */
+    for (unsigned age = n; age != 0; age--) {
         zeal_trace_entry_t e;
-        zeal_trace_get(machine, age-1, &e);
+        zeal_trace_get(machine, age - 1, &e);
+        /* The trace records interrupt acceptance, resets and gaps as
+         * separate events. Only instruction entries contain opcode bytes. */
         static const char* const kinds[] = {"instruction", "nmi", "im0", "im1", "im2", "reset", "gap"};
         const char* kind = e.kind < DIM(kinds) ? kinds[e.kind] : "unknown";
         console_data("%s{\"pc\":%u,\"cycle\":%" PRIu64 ",\"page\":%u,\"kind\":\"%s\"",

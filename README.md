@@ -254,16 +254,6 @@ For Codex and Claude Code skill installation prompts, see the [headless README](
 $ printf 'tap ENTER\nrun 10000\nquit\n' | build/zeal-headless --headless --console --rom game.elf
 ```
 
-Use `--isolated` to skip media discovery and disable HostFS unless explicitly mounted. Supply a ROM and disposable writable media. For reproducible guest time, pass `--rtc-start 946684800` (UTC Unix seconds, 2000–2099). The clock advances with emulated time across CPU resets.
-
-Query `info` for the JSONL protocol version, build version, CPU Hz, trace capacity, DMA, scanline and frame output settings. `mmu` returns virtual and physical page bases and devices. `u` returns addressed instructions. Branch on error codes such as unknown_symbol, budget_exhausted, execution_stopped, memory_mismatch, or the generic command_error.
-
-Use --failure-report FILE to enable the strict console and write a JSON artifact on the first command failure. It contains the command, line, error code, last execution stop, registers, MMU, heuristic stack, up to 16 trace entries and the first mismatched byte. Collect stderr for startup failures.
-
-Use `sample _update 100 20000000` to collect 100 successive timestamps with one total T-state budget. JSON data.samples retains every completed hit on interruption or budget exhaustion. Subtract adjacent stamps for update periods.
-
-Use `frame 1000000 [capture.ppm]` to enable frame output and wait for a new scanout to start and finish. The reply includes dimensions, frame sequence, and CRC32 of packed row-major RGB888 bytes, excluding PPM headers. Budget or debugger stops interrupt capture.
-
 ### Debugger console
 
 Use `--console` (alias `--debug`) for the text debugger. Add `--strict` in CI
@@ -272,21 +262,47 @@ errors also return nonzero. Clean EOF completes a script.
 
 | Commands | Operation |
 | --- | --- |
+| `info` | Show protocol and emulator versions, CPU frequency, trace capacity, DMA, frame output and scanline settings. |
 | `run N`, `until ADDR N` | Advance at instruction boundaries for a positive T-state budget. A missed `until` target is an error. |
+| `sample ADDR HITS MAX_TOTAL_TSTATES` | Record successive visits to an address within one shared budget. |
 | `c` / `continue`, `s` / `step`, `so [N]` / `step_over [N]`, `p` / `pause` | Continue, step, advance to the next sequential instruction, or pause. |
 | `bp ADDR`, `bc ADDR`, `bl` | Set, clear, or list breakpoints. Addresses accept exact map symbols. |
-| `regs`, `mmu`, `u [ADDR [COUNT]]` | Inspect registers, active memory banks, and disassembly. |
+| `regs`, `mmu`, `u [ADDR [COUNT]]` | Inspect registers, virtual and physical page bases and devices, or instructions with addresses. |
 | `rb ADDR [COUNT]`, `r16 ADDR`, `r32 ADDR` | Read mapped bytes or a little-endian integer. |
 | `wb ADDR BYTE...`, `expect mem ADDR BYTE...` | Write or assert up to 256 bytes. |
 | `wp ADDR r\|w\|rw`, `wc ADDR` | Stop after a watched access or clear the watchpoint. |
 | `trace [on\|off\|COUNT]`, `stack` | Control tracing, inspect recent execution, or read the heuristic call stack. |
 | `screenshot FILE.ppm` | Write the current video frame. |
+| `frame MAX_TSTATES [FILE.ppm]` | Enable frame output, wait for a complete new scanout and optionally save it. |
+
+### Reproducible runs and CI
+
+| Option | Effect |
+| --- | --- |
+| `--isolated` | Skip media discovery and disable HostFS unless explicitly mounted. Supply a ROM and disposable writable media. |
+| `--rtc-start 946684800` | Set the guest clock in UTC Unix seconds (2000–2099). It advances with emulated time across CPU resets. |
+| `--failure-report FILE` | Enable strict mode and write a JSON report on the first command failure. Capture stderr for startup failures. |
 
 `--format=jsonl` selects the console and reserves stdout for numbered command
 replies. Logs and guest UART bytes go to stderr. In console sessions, semihost
 input sees EOF. Command lines accept up to 4095 bytes excluding the newline.
 Execution replies include final PC, stop reason, elapsed T-states, and a
-reset-surviving T-state stamp. See the [embedded skill](frontend/headless/SKILL.md)
+reset-surviving T-state stamp. Scripts can distinguish `unknown_symbol`,
+`budget_exhausted`, `execution_stopped`, `memory_mismatch` and the generic
+`command_error`. Failure reports include the command, line, error code, last
+stop, registers, MMU, heuristic stack, up to 16 trace entries and the first
+mismatched byte when applicable.
+
+### Measuring updates and capturing frames
+
+- **Measure update periods** with `sample _update 100 20000000` and a map that
+  defines `_update`. Subtract adjacent timestamps in `data.samples`. Completed
+  hits remain available if execution stops early or the budget runs out.
+- **Compare frames** with `frame 1000000 capture.ppm`. The reply includes
+  dimensions, sequence number and CRC32 of row-major RGB888 pixels, excluding
+  the PPM header. A debugger stop or exhausted budget interrupts capture.
+
+See the [embedded skill](frontend/headless/SKILL.md)
 for executable CI and Python profiling examples.
 
 ## Supported Features

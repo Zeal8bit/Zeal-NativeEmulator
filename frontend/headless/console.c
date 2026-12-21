@@ -58,7 +58,8 @@ static void console_quit(zeal_t* machine, int argc, char** argv)
 typedef struct {
     const char* name;
     const char* alias;
-    unsigned min_args, max_args;
+    unsigned min_args;
+    unsigned max_args;
     console_cmd_fn handler;
     const char* usage;
 } command_t;
@@ -130,7 +131,7 @@ static void dispatch(zeal_t* machine, char* line)
 {
     char* argv[259]; /* expect mem ADDRESS + 256 bytes */
     unsigned argc = 0;
-    for (char* token = strtok(line, " \t\r"); token; token = strtok(NULL, " \t\r")) {
+    for (char* token = strtok(line, " \t\r"); token != NULL; token = strtok(NULL, " \t\r")) {
         if (argc == DIM(argv)) {
             console_error("Too many arguments\n");
             return;
@@ -139,7 +140,7 @@ static void dispatch(zeal_t* machine, char* line)
     }
     for (unsigned i = 0; i < DIM(commands); i++) {
         const command_t* cmd = &commands[i];
-        if (strcmp(cmd->name, argv[0]) && (!cmd->alias || strcmp(cmd->alias, argv[0]))) {
+        if (strcmp(cmd->name, argv[0]) != 0 && (cmd->alias == NULL || strcmp(cmd->alias, argv[0]) != 0)) {
             continue;
         }
         if (argc - 1 < cmd->min_args || argc - 1 > cmd->max_args) {
@@ -170,23 +171,27 @@ int console_run(zeal_t* machine)
         size_t n = 0;
         bool invalid = false;
         int c;
+        /* Drain the whole line even after a NUL or overflow so its tail
+         * cannot be interpreted as a separate command. */
         while ((c = getchar()) != EOF && c != '\n') {
-            if (!c || n == sizeof(buf) - 1) {
+            if (c == '\0' || n == sizeof(buf) - 1) {
                 invalid = true;
             } else {
                 buf[n++] = (char) c;
             }
         }
-        if (ferror(stdin)) {
+        if (ferror(stdin) != 0) {
             perror("console stdin");
             return 1;
         }
-        if (!n && c == EOF && !invalid) {
+        if (n == 0 && c == EOF && !invalid) {
             break;
         }
         buf[n] = 0;
+        /* Skip leading whitespace and ignore blank or comment lines.
+         * Invalid lines still need an error reply, even if they look empty. */
         char* start = buf + strspn(buf, " \t\r");
-        if (!invalid && (!*start || *start == '#')) {
+        if (!invalid && (*start == '\0' || *start == '#')) {
             continue;
         }
         console_begin(line, start);
@@ -195,10 +200,11 @@ int console_run(zeal_t* machine)
         } else {
             dispatch(machine, start);
         }
-        if (!console_end() && config.arguments.strict) {
-            if (config.arguments.failure_report) {
-                console_failure_report(machine);
-            }
+        bool stop = !console_end() && config.arguments.strict;
+        if (stop && config.arguments.failure_report != NULL) {
+            console_failure_report(machine);
+        }
+        if (stop) {
             return 1;
         }
     }
