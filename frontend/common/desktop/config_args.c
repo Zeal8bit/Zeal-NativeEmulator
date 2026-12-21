@@ -172,24 +172,24 @@ void config_resolve_images(void)
 bool frontend_parse_number(const char* text, uint64_t maximum, uint64_t* value)
 {
     char* end;
-    errno = 0;
-    if (*text < '0' || *text > '9') {
+    if (text == NULL || value == NULL || *text < '0' || *text > '9') {
         return false;
     }
+    errno = 0;
     *value = strtoull(text, &end, 0);
-    return !errno && !*end && *value <= maximum;
+    return errno == 0 && *end == '\0' && *value <= maximum;
 }
 
 static bool read_optional_number(uint64_t* number, int argc, char* argv[])
 {
     const char* value = optarg;
-    if (!value && optind < argc && argv[optind][0] != '-') {
+    if (value == NULL && optind < argc && argv[optind][0] != '-') {
         value = argv[optind++];
     }
-    if (!value) {
+    if (value == NULL) {
         return true;
     }
-    if (!frontend_parse_number(value, UINT64_MAX, number) || !*number) {
+    if (!frontend_parse_number(value, UINT64_MAX, number) || *number == 0) {
         log_err_printf("Invalid T-state budget: %s\n", value);
         return false;
     }
@@ -243,14 +243,14 @@ int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* opti
     for (size_t i = 0; i < count; i++) {
         const frontend_cli_option_t* option = &options[i];
         long_options[common_count + i] = (struct option){
-            option->name, option->argument ? required_argument :
-                          (option->number || option->optional_bool) ? optional_argument : no_argument, NULL, option->key
+            option->name, option->argument != NULL ? required_argument :
+                          (option->number != NULL || option->optional_bool) ? optional_argument : no_argument, NULL, option->key
         };
         short_options[pos++] = option->key;
-        if (option->argument || option->number) {
+        if (option->argument != NULL || option->number != NULL) {
             short_options[pos++] = ':';
         }
-        if (option->number) {
+        if (option->number != NULL) {
             short_options[pos++] = ':';
         }
     }
@@ -315,23 +315,21 @@ int frontend_configure(int argc, char* argv[], const frontend_cli_option_t* opti
                     if (options[i].key != opt) {
                         continue;
                     }
-                    if (options[i].argument) {
+                    if (options[i].argument != NULL) {
                         *options[i].argument = optarg;
                     }
-                    if (options[i].flag) {
+                    if (options[i].flag != NULL) {
                         *options[i].flag = optarg == NULL || !options[i].optional_bool || strcmp(optarg, "0") != 0;
                     }
-                    if (options[i].number) {
-                        if (!read_optional_number(options[i].number, argc, argv)) {
-                            return 1;
-                        }
+                    if (options[i].number != NULL && !read_optional_number(options[i].number, argc, argv)) {
+                        return 1;
                     }
                     break;
                 }
         }
     }
 
-    if (!config.arguments.hostfs_path && !config.arguments.isolated) {
+    if (config.arguments.hostfs_path == NULL && !config.arguments.isolated) {
         config.arguments.hostfs_path = ".";
     }
 
