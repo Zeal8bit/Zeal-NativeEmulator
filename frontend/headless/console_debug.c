@@ -64,7 +64,7 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
     if (sample) {
         console_data("{\"samples\":[");
     }
-    for (uint64_t n = 0; n < hits; n++) {
+    for (uint64_t n = 0; ; n++) {
         if (step) {
             debugger_step(&machine->dbg);
         } else {
