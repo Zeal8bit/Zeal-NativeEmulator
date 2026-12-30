@@ -64,7 +64,19 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
     if (sample) {
         console_data("{\"samples\":[");
     }
-    for (uint64_t n = 0; ; n++) {
+    uint64_t samples = 0;
+    do {
+        if (samples > 0) {
+            if (elapsed >= budget) {
+                reason = "budget";
+                break;
+            }
+            /* A hit consumes only the temporary checkpoint. */
+            if (owned && !debugger_set_temporary_breakpoint(&machine->dbg, target)) {
+                reason = "breakpoint_unavailable";
+                break;
+            }
+        }
         if (step) {
             debugger_step(&machine->dbg);
         } else {
@@ -96,21 +108,10 @@ void console_debug_execute(zeal_t* machine, int argc, char** argv)
         if (!sample || strcmp(reason, "target") != 0) {
             break;
         }
-        console_data("%s%" PRIu64, n ? "," : "", stamp);
-        console_print("[DBG] Sample %" PRIu64 " at %" PRIu64 " T-states\n", n + 1, stamp);
-        if (n + 1 == hits) {
-            break;
-        }
-        if (elapsed >= budget) {
-            reason = "budget";
-            break;
-        }
-        /* A hit consumes only the temporary checkpoint. */
-        if (owned && !debugger_set_temporary_breakpoint(&machine->dbg, target)) {
-            reason = "breakpoint_unavailable";
-            break;
-        }
-    }
+        samples++;
+        console_data("%s%" PRIu64, samples > 1 ? "," : "", stamp);
+        console_print("[DBG] Sample %" PRIu64 " at %" PRIu64 " T-states\n", samples, stamp);
+    } while (samples < hits);
     if (owned) {
         debugger_clear_breakpoint_if_temporary(&machine->dbg, target);
     }
